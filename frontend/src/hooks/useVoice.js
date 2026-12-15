@@ -60,7 +60,9 @@ const LEADING_ONLY_WAKE = ['ultra', 'alton', 'alton,', 'ultra,'];
 
 const RECOG_LANG = import.meta.env.VITE_VOICE_LANG || 'en-IN';
 // After this many back-to-back network/service errors with no speech heard,
-// the browser has no working speech service (Brave, Opera, Electron, offline).
+// this browser/build has no working speech service (offline, some Chromium
+// forks, the Electron shell). Desktop Firefox 160+ and Brave 1.100+ do have
+// on-device recognition; Chrome/Edge use the vendor cloud service.
 const NETWORK_ERROR_FATAL_COUNT = 3;
 // Tuned for natural speech: long commands need enough room for a human pause
 // without being sent mid-sentence. New words always reset these windows.
@@ -480,7 +482,9 @@ export default function useVoice({
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       fatalRef.current = true;
-      setVoiceError('Voice recognition is unavailable in this browser. Use Google Chrome or Microsoft Edge.');
+      setVoiceError(
+        'Voice recognition is unavailable in this browser. Use Google Chrome, Microsoft Edge, Safari, desktop Firefox 160+ or Brave 1.100+ (on-device English).',
+      );
       return;
     }
     if (window.isSecureContext === false) {
@@ -599,8 +603,8 @@ export default function useVoice({
           setIsListening(false);
           setVoiceError(
             event.error === 'service-not-allowed'
-              ? 'Speech recognition is blocked here. Open Ultron in Google Chrome or Microsoft Edge at http://localhost (or https) and allow the microphone.'
-              : 'This browser cannot reach its speech service. Use Google Chrome or Microsoft Edge with internet on (Brave, Opera, Firefox and the Electron shell have no working speech recognition).',
+              ? 'Speech recognition is blocked here. Open Ultron in Google Chrome, Microsoft Edge, desktop Firefox 160+ or Brave 1.100+ at http://localhost (or https) and allow the microphone.'
+              : 'This browser cannot reach its speech service. Chrome/Edge need internet; desktop Firefox 160+ and Brave 1.100+ recognise English on-device. If it still fails, try Chrome or Edge.',
           );
           try { recognizer.abort(); } catch (_error) {}
           return;

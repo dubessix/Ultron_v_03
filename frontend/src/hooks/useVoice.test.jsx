@@ -350,7 +350,7 @@ describe('Listening fix — no endless "reconnecting" loop', () => {
       advance(5000);
     }
     expect(hook.result.current.isListening).toBe(false);
-    expect(hook.result.current.voiceError).toMatch(/Chrome or Microsoft Edge/);
+    expect(hook.result.current.voiceError).toMatch(/Chrome\/Edge need internet/);
     const starts = recognition.startAttempts;
     advance(20000);
     expect(recognition.startAttempts).toBe(starts);

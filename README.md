@@ -4,7 +4,7 @@ Created by **Debjeet (`dubessix`)** as a long-term local-first engineering, stud
 
 Ultron is a **Jarvis-style assistant that runs on your own PC**. You talk or type; the assistant decides by itself which tool to use — open apps, find folders, read/write files, run shell commands, Git, reminders, tasks, calendar, weather, research, music, memory — and answers you in a British Jarvis voice. **Zora** is the second, calmer personality who takes over automatically when you sound stressed.
 
-> **Honest status (read this first).** This is a **personal release candidate**, not a finished product. Automated tests pass in the development sandbox (backend **1473 passed / 1 skipped / 263 subtests**, frontend **201 passed / 36 files**). The sandbox has **no display, microphone, camera or real AI key**, so audio, tray, global hotkey, face lock and live AI replies are **not** claimed as tested. See [section 15](#15-honest-limits--what-is-not-claimed) before trusting any claim.
+> **Honest status (read this first).** Status: **Personal V1 release candidate** — not a finished product. Automated tests pass in the development sandbox (backend **1473 passed / 1 skipped / 263 subtests**, frontend **201 passed / 36 files**). The sandbox has **no display, microphone, camera or real AI key**, so audio, tray, global hotkey, face lock and live AI replies are **not** claimed as tested. Final acceptance on the owner's real hardware (browser, microphone, speakers, Spotify) and live AI keys is still required — this is the **owner-laptop acceptance** step. See [section 15](#15-honest-limits--what-is-not-claimed) before trusting any claim.
 
 ---
 
@@ -53,7 +53,7 @@ Ultron is a **Jarvis-style assistant that runs on your own PC**. You talk or typ
 | **Arch Linux + XFCE** (primary target) | The reviewed install path and device QA matrix target this setup |
 | **Python 3.10+** | Runs the backend |
 | **Git** | Clone and updates |
-| **Google Chrome or Microsoft Edge** | Required for browser voice listening (mic works only on localhost/https) |
+| A browser with **Web Speech recognition** — Chrome, Edge, Safari, desktop **Firefox 160+**, or **Brave 1.100+** (on-device English) | Only the microphone listening needs this; typing, tools, memory and settings work in any modern browser |
 | Internet | Cloud AI brain + Edge TTS voice |
 | At least one **Groq** / **Gemini** / **NVIDIA** key | Without a key the assistant says it is offline instead of pretending |
 | Node.js 20.19+ | *Only* if you change frontend code or ports — normal install uses the bundled prebuilt UI |
@@ -125,9 +125,9 @@ Copy `.env.example` to `.env` (setup does this for you) and paste real keys. **N
 
 | Key | Get it at | Used for |
 |---|---|---|
-| `GROQ_API_KEY_1` … `_4` | https://console.groq.com | Main brain (fast, tool calling) |
-| `GEMINI_API_KEY_1` … `_4` | https://aistudio.google.com | Backup brain + memory search |
-| `NVIDIA_API_KEY_1` … `_4` | https://build.nvidia.com | Coding brain |
+| `GROQ_API_KEY_1` … `GROQ_API_KEY_4` | https://console.groq.com | Main brain (fast, tool calling) |
+| `GEMINI_API_KEY_1` … `GEMINI_API_KEY_4` | https://aistudio.google.com | Backup brain + memory search |
+| `NVIDIA_API_KEY_1` … `NVIDIA_API_KEY_4` | https://build.nvidia.com | Coding brain |
 | `TAVILY_API_KEY` | https://tavily.com | Web research (optional) |
 | `GITHUB_USERNAME_n` + `GITHUB_TOKEN_n` | GitHub → Settings → Developer settings → Tokens | GitHub tools (optional) |
 
@@ -207,14 +207,26 @@ Do these by hand — they are the only real proof:
 
 **Listening** uses the browser's own speech recognition (Web Speech API), so the PC stays light.
 
+| Browser | Microphone listening | Note |
+|---|---|---|
+| **Chrome / Edge** | Works | Audio goes to the vendor's speech service — needs internet |
+| **Safari** | Works | Vendor service |
+| **Desktop Firefox 160+** | Works | On-device recognition (about 40 languages); no internet needed for the transcript |
+| **Brave 1.100+** | Works (English) | On-device recognition, rolled out in stages — you may not have it yet |
+| Other Chromium forks / Electron | Varies | The API may exist but the recognition service may fail; the app shows an honest message |
+| Firefox for Android | Not supported | Use a desktop browser |
+
+Other rules:
+
 | Rule | Why |
 |---|---|
-| Use **Google Chrome** or **Microsoft Edge** | Brave/Opera/Firefox/Electron windows have no working speech service |
 | Open **`http://localhost:5173`** or **`http://127.0.0.1:5173`** | Browsers allow the mic only on localhost/https |
-| Internet on | Chrome/Edge send audio to their speech service |
+| Internet on | The AI brain and the spoken replies need it; Chrome/Edge recognition also needs it |
 | Allow the microphone | Lock icon → Microphone → Allow → reload |
 
-Say the wake word and the command together: **"Hey Ultron, open the calendar."** Wake words: `hey ultron`, `ultron`, `wake up ultron`, `ultron wake up`, `wake up`. The mic pauses while Ultron speaks.
+Everything else — typing, tools, memory, settings, visual designer, remote — works in **any** modern browser, including Firefox and Brave.
+
+Say the wake word and the command together: **"Hey Ultron, open the calendar."** Wake words: `hey ultron`, `ultron`, `wake up ultron`, `ultron wake up`, `wake up`. **Say the wake word before every command** — speech without "Ultron" is ignored. **Click the Mic button again to stop listening.** The mic pauses while Ultron speaks.
 
 **Speaking** uses Microsoft Edge neural voices (free, needs internet) via `POST /api/speak`.
 

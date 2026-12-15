@@ -180,7 +180,7 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - `docs/RELEASE_CHECKLIST.md` and `docs/ARCH_XFCE_QA_MATRIX.md` (14 rows) — must be filled by hand on the real Arch + XFCE PC.
 - CLI: `python -m backend.app.cli companion` launches the experimental mini (optional `ULTRON_LOCAL_TOKEN` / `--token`).
 
-**Tests now:** backend **1473 passed / 1 skipped / 263 subtests**; frontend **201 passed / 36 files**; six-size mocked browser run PASS; `tests/test_phases_6_10.py` (9), `phase6_10_ui_check.py` (live UI) and `tests/test_desktop_extras.py` (8) PASS. Prebuilt 31 files, digest `5251eb7a15d74f502db92c3eaa93d5f23d0d6607ec07c78c7d5e6207337558a5`.
+**Tests now:** backend **1473 passed / 1 skipped / 263 subtests**; frontend **201 passed / 36 files**; six-size mocked browser run PASS; `tests/test_phases_6_10.py` (9), `phase6_10_ui_check.py` (live UI) and `tests/test_desktop_extras.py` (9) PASS. Prebuilt 31 files, digest `5a7c2e776b404592763e1eaccb5b33419caf43f53ad1580822dfd49ee9db8660`.
 **Honest limits:** no live provider key, no real Arch/XFCE device, no real microphone/tray/hotkey, no remote peer. Remote pairing, web picks and awareness are opt-in and were tested only against the local backend. Do not claim "tested on Arch/XFCE" or "secure remote call".
 
 ## H. Install readiness — 15 December 2026 (ready to install today)
@@ -200,7 +200,7 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 
 ## I. Final task audit — 15 December 2026 (har gap ka sach)
 
-**One-command re-verify:** `bash scripts/final_verify.sh` → prints a per-gate summary and a final PASS line (backend 1473 passed / 1 skipped / 263 subtests; frontend 201 passed / 36 files; build + prebuilt digest `5251eb7a…` + budget + manifest contract + installer dry-run + assets).
+**One-command re-verify:** `bash scripts/final_verify.sh` → prints a per-gate summary and a final PASS line (backend 1473 passed / 1 skipped / 263 subtests; frontend 201 passed / 36 files; build + prebuilt digest `5a7c2e77…` + budget + manifest contract + installer dry-run + assets).
 
 | # | Gap / task | Plan | Status | Evidence / honest note |
 |---|---|---|---|---|
@@ -239,3 +239,18 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - No scratch/temp files in the repo; no TODO/FIXME in the new modules.
 - `scripts/final_verify.sh` ek command me sab gates chalata hai.
 - `data/` me sandbox runtime artifacts hain (memory DB + token). Installer `.env`/`data` overwrite nahi karta; chaaho to install se pehle `data/` backup/clean kar lo.
+
+
+## L. GitHub + browser reality — 13 December 2026
+
+**Repo:** https://github.com/dubessix/Ultron_v_03 (public). Poora project push ho gaya (7 commits, 174 files). Purana `dubessix/draft-pln` ab bhi hai; naya home `Ultron_v_03` hai.
+
+**Push kechte ka sach:** local clone shallow tha, isliye pehli push reject hui (missing parent object); `git fetch --unshallow` se poora history liya. CI workflow file ke liye OAuth token me `workflow` scope chahiye tha — device login se add kiya.
+
+**Browser support (as of Dec 2026):**
+- Typing, tools, memory, settings, visual designer, remote — **har modern browser** me chalta hai (Firefox, Brave, Chrome, Edge, Safari).
+- Microphone **listening** ke liye Web Speech recognition chahiye: Chrome/Edge (vendor cloud, internet), Safari, **desktop Firefox 160+** (on-device, ~40 languages), **Brave 1.100+** (on-device English, staged rollout). Firefox for Android abhi nahi.
+- Spoken replies Edge TTS se aate hain (server-side) — har browser me play hote hain.
+- README aur `useVoice.js` ke error messages isi hisaab se update kiye gaye hain; purani "Brave/Opera/Firefox have no working speech" wording hatai gayi.
+
+**G2b face lock / G6 tray-hotkey / G10 voice** — code + local checks done, asli PC test baaki (QA matrix 18 rows).
