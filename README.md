@@ -1,86 +1,114 @@
-# Ultron / Zora — Personal Jarvis Assistant (V1)
+# Ultron v03 — Personal Desktop Assistant (Ultron + Zora)
 
-Created by **Debjeet (`dubessix`)** as his long-term local-first engineering, study, planning and personal AI partner.
+Created by **Debjeet (`dubessix`)** as a long-term local-first engineering, study, planning and personal AI partner.
 
-Ultron is a **Jarvis-style assistant that runs on your own PC**. You talk or type; the AI brain decides by itself which tool to use — open apps, find folders, read/write files, run shell commands, Git, reminders, tasks, calendar, weather, research, music, memory — and answers you in a British Jarvis voice. **Zora** is Ultron's second, calmer personality who takes over automatically when you sound stressed.
+Ultron is a **Jarvis-style assistant that runs on your own PC**. You talk or type; the assistant decides by itself which tool to use — open apps, find folders, read/write files, run shell commands, Git, reminders, tasks, calendar, weather, research, music, memory — and answers you in a British Jarvis voice. **Zora** is the second, calmer personality who takes over automatically when you sound stressed.
 
-> Status: **Personal V1 release candidate.** Automated tests pass (529 backend + 35 frontend). Final acceptance on the owner's Windows/browser/microphone/Spotify hardware and live AI keys is still required (owner-laptop acceptance).
+> **Honest status (read this first).** This is a **personal release candidate**, not a finished product. Automated tests pass in the development sandbox (backend **1473 passed / 1 skipped / 263 subtests**, frontend **201 passed / 36 files**). The sandbox has **no display, microphone, camera or real AI key**, so audio, tray, global hotkey, face lock and live AI replies are **not** claimed as tested. See [section 15](#15-honest-limits--what-is-not-claimed) before trusting any claim.
 
 ---
 
 ## Contents
 
-1. [What you need](#1-what-you-need)
-2. [Install — one click](#2-install--one-click)
-3. [Install — manual (from GitHub)](#3-install--manual-from-github)
-4. [Add your API keys](#4-add-your-api-keys)
-5. [Start and stop Ultron](#5-start-and-stop-ultron)
-6. [Talking to Ultron (typing)](#6-talking-to-ultron-typing)
-7. [Voice — listening (microphone)](#7-voice--listening-microphone)
-8. [Voice — speaking (Jarvis voice)](#8-voice--speaking-jarvis-voice)
-9. [Jarvis full access and the Approve button](#9-jarvis-full-access-and-the-approve-button)
-10. [Ultron and Zora](#10-ultron-and-zora)
-11. [Settings reference](#11-settings-reference)
-12. [Update to the newest code](#12-update-to-the-newest-code)
-13. [Run the tests](#13-run-the-tests)
-14. [Troubleshooting](#14-troubleshooting)
-15. [APIs for developers](#15-apis-for-developers)
-16. [Known limits](#16-known-limits)
+1. [What it does](#1-what-it-does)
+2. [What you need](#2-what-you-need)
+3. [Install — Arch Linux + XFCE (recommended)](#3-install--arch-linux--xfce-recommended)
+4. [Install — manual](#4-install--manual)
+5. [Add your API keys](#5-add-your-api-keys)
+6. [Start and stop](#6-start-and-stop)
+7. [First-run checklist on the PC](#7-first-run-checklist-on-the-pc)
+8. [Features](#8-features)
+9. [Voice — listening and speaking](#9-voice--listening-and-speaking)
+10. [Push-to-talk, tray and mini window](#10-push-to-talk-tray-and-mini-window)
+11. [Remote pairing and peer voice](#11-remote-pairing-and-peer-voice)
+12. [Settings reference](#12-settings-reference)
+13. [Update to the newest code](#13-update-to-the-newest-code)
+14. [Run the tests](#14-run-the-tests)
+15. [Honest limits — what is NOT claimed](#15-honest-limits--what-is-not-claimed)
+16. [Troubleshooting](#16-troubleshooting)
+17. [Project layout and docs](#17-project-layout-and-docs)
 
 ---
 
-## 1. What you need
+## 1. What it does
+
+- **Chat that uses tools** — the model gets native tool schemas and runs an inspect → act → observe loop (bounded). Keyword rules are only hints; the model decides.
+- **Real approvals** — risky actions (delete, overwrite, shell changes, sending file contents to a cloud AI) pause for a one-time, action-bound Approve token.
+- **Memory** — local SQLite memory with full-text + vector search, pause / auto-learn / retention controls, visual memories (photo + caption), and an honest provenance label.
+- **Characters** — built-in Ultron and Zora (protected), plus custom personas. Personalities change wording, not permissions.
+- **Skills library** — reviewed capability cards from the live tool registry; nothing runs without approval.
+- **Visual Hub designer** — sections, decisions, vertical/grid layout, SVG + PNG export.
+- **Your World** — opt-in daily picks from bounded local interests (real web search, never invented).
+- **Awareness** — opt-in, off by default; local time/task note only, no screen/window/audio capture.
+- **Settings hub** — one place for provider keys, voice, memory, remote, privacy and about.
+- **Optional local token** — bearer-token protection for the loopback API/WebSocket (off by default).
+- **Experimental extras** — face lock (local LBPH), system tray + global hotkey, and a 2-peer peer voice relay.
+
+---
+
+## 2. What you need
 
 | Need | Why |
 |---|---|
-| **Windows 10/11 or Ubuntu** | Main supported systems |
+| **Arch Linux + XFCE** (primary target) | The reviewed install path and device QA matrix target this setup |
 | **Python 3.10+** | Runs the backend |
-| **Git** | Updates and Git tools |
-| **Google Chrome or Microsoft Edge** | **Required for voice listening** (see section 7) |
-| Internet | AI brain (cloud) and the Jarvis voice (Edge TTS) |
-| At least one **Groq** or **Gemini** key | Without a key Ultron replies `[Offline]` |
-| Node.js 20.19+ | *Only* if you change frontend code or ports. Normal install uses the ready prebuilt frontend |
+| **Git** | Clone and updates |
+| **Google Chrome or Microsoft Edge** | Required for browser voice listening (mic works only on localhost/https) |
+| Internet | Cloud AI brain + Edge TTS voice |
+| At least one **Groq** / **Gemini** / **NVIDIA** key | Without a key the assistant says it is offline instead of pretending |
+| Node.js 20.19+ | *Only* if you change frontend code or ports — normal install uses the bundled prebuilt UI |
 | 8 GB RAM | Recommended |
 
----
-
-## 2. Install — one click
-
-- **Windows:** double-click `SETUP_ULTRON_WINDOWS.bat`
-- **Ubuntu:** run `SETUP_ULTRON_UBUNTU.sh`
-
-The setup window installs everything, keeps your old keys and data, runs the Doctor check, and creates these shortcuts (desktop + Start Menu / Applications):
-
-| Shortcut | What it does |
-|---|---|
-| **Ultron** | Starts Ultron and opens the browser |
-| **Stop Ultron** | Clean shutdown |
-| **Ultron Doctor** | Health check — shows what is broken |
-| **Open Ultron .env** | Opens your private key file |
-| **Ultron Keys** | Simple window to paste keys |
-
----
-
-## 3. Install — manual (from GitHub)
+Optional XFCE helpers (only if you want those features):
 
 ```bash
-git clone https://github.com/dubessix/Ultron-Personal-V1.git
-cd Ultron-Personal-V1
+sudo pacman -S --needed thunar xfce4-terminal xfce4-settings-manager xfce4-screenshooter xflock4 libnotify
+```
+
+---
+
+## 3. Install — Arch Linux + XFCE (recommended)
+
+The installer was exercised end-to-end in the development sandbox (venv → deps → setup → prebuilt UI → launcher → healthy backend + dashboard in about 7 seconds). The real PC still has to prove audio, microphone, tray and hotkey.
+
+### Step 1 — copy the project to the PC
+
+```bash
+# however you normally copy it (USB, git clone, rsync). Example:
+#   rsync -a /path/to/Ultron_v_03/ ~/ultron/
+cd ~/ultron
+```
+
+### Step 2 — look at what the installer will do
+
+```bash
+bash scripts/install_arch.sh --dry-run
+```
+
+### Step 3 — really install
+
+```bash
+bash scripts/install_arch.sh
+```
+
+The installer:
+
+- checks Arch + Python + git (node/npm optional),
+- creates `.venv` and installs `requirements.txt` with `constraints.txt`,
+- runs `cli setup` (creates `.env` template **only if absent** — your keys are never overwritten),
+- builds the UI **or** uses the bundled `frontend/prebuilt` (no Node needed),
+- verifies assets and prints the next steps.
+
+Optional flags: `--xfce-deps` (installs the XFCE helper packages with pacman), `--reinstall-venv`, `--allow-non-arch`.
+
+---
+
+## 4. Install — manual
+
+```bash
+git clone https://github.com/dubessix/Ultron_v_03.git
+cd Ultron_v_03
 python -m venv .venv
-```
-
-**Windows (PowerShell):**
-
-```powershell
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt -c constraints.txt
-python -m backend.app.cli setup
-python -m backend.app.cli doctor
-```
-
-**Linux / macOS:**
-
-```bash
 source .venv/bin/activate
 python -m pip install -r requirements.txt -c constraints.txt
 python -m backend.app.cli setup
@@ -91,7 +119,7 @@ python -m backend.app.cli doctor
 
 ---
 
-## 4. Add your API keys
+## 5. Add your API keys
 
 Copy `.env.example` to `.env` (setup does this for you) and paste real keys. **Never commit `.env` or paste keys in chat/issues.**
 
@@ -103,170 +131,140 @@ Copy `.env.example` to `.env` (setup does this for you) and paste real keys. **N
 | `TAVILY_API_KEY` | https://tavily.com | Web research (optional) |
 | `GITHUB_USERNAME_n` + `GITHUB_TOKEN_n` | GitHub → Settings → Developer settings → Tokens | GitHub tools (optional) |
 
-- You can fill any slots — empty values and placeholders (like `your_groq_api_key_1_here`) are ignored. Slots may be non-contiguous: a real key only in `GROQ_API_KEY_3` and `GROQ_API_KEY_4` works fine.
-- Several keys for one provider: Ultron stays on ONE key while it works (this keeps Groq's cache warm, so fewer tokens count). He moves to the next key only when Groq really says limit (429), the key is wrong, or that key's minute is full, and then stays on the new key. A busy server or network blip retries the same key. Gemini is used only when every Groq key is really out.
+- Any slot may be filled; empty values and placeholders are ignored. Slots may be non-contiguous.
 - **One Groq key is enough to start.**
+- Models are configurable in `config.yaml` (env overrides: `GROQ_CHAT_MODEL`, `GEMINI_CHAT_MODEL`, `NVIDIA_CHAT_MODEL`, `GEMINI_EMBEDDING_MODEL`).
 
-Models (change in `config.yaml` or with an environment variable):
-
-| Purpose | Default | Override |
-|---|---|---|
-| Groq chat | `openai/gpt-oss-120b` | `GROQ_CHAT_MODEL` |
-| Gemini chat | `gemini-2.5-flash` | `GEMINI_CHAT_MODEL` |
-| NVIDIA coding | `nvidia/nemotron-3-ultra-550b-a55b` | `NVIDIA_CHAT_MODEL` |
-| Gemini embedding | `gemini-embedding-001` | `GEMINI_EMBEDDING_MODEL` |
-
-> If Groq says the 120b model is not available on your free plan, set `GROQ_CHAT_MODEL=openai/gpt-oss-20b` in `.env`.
+| Purpose | Default |
+|---|---|
+| Groq chat | `openai/gpt-oss-120b` |
+| Gemini chat | `gemini-2.5-flash` |
+| NVIDIA coding | `nvidia/nemotron-3-ultra-550b-a55b` |
+| Gemini embedding | `gemini-embedding-001` |
 
 ---
 
-## 5. Start and stop Ultron
+## 6. Start and stop
 
-Click **Ultron** (or run `ultron start` / `python launcher.py`). A terminal window shows 5 startup checks, then the browser opens at:
+```bash
+./start_ultron.sh
+```
 
-- App: **http://127.0.0.1:5173** (or **http://localhost:5173**)
+You should see `ULTRON IS ONLINE`, `Dashboard http://127.0.0.1:5173`, and a browser tab should open. Keep that terminal open (it is the service console).
+
+- App: **http://127.0.0.1:5173** (or `http://localhost:5173`)
 - Backend health: http://127.0.0.1:8000/api/health
 
-Keep that terminal open while you use Ultron. To stop: click **Stop Ultron** or run `ultron stop`.
+**Stop:** `.venv/bin/python -m backend.app.cli stop`
 
-Once per day, on the first start, Ultron greets you with a short briefing (morning / afternoon / evening).
+**Health check:** `.venv/bin/python -m backend.app.cli doctor`
 
-**Start at login (recommended):** run `ultron autostart on` once. Ultron then starts when you log in and restarts by himself if he crashes (at most 5 tries in 5 minutes, so he never loops). `ultron autostart off` removes it, and `ultron autostart status` shows it. On Ubuntu this is a user service (no sudo); on Windows it is an entry in your Startup folder.
+**Autostart:** `.venv/bin/python -m backend.app.cli autostart on` (user service on Linux, no sudo).
 
-**Health check:** `ultron doctor` lists everything in plain words: AI keys, models, Chrome helper, disk, database, backups, memory size and autostart, each with a one-line fix.
-
-**Backups:** made by themselves once a day (at most 1 GB total; the newest 3 are always kept). If something breaks, `ultron backup --restore` puts back the newest good copy.
+Once per day, on the first start, Ultron greets you with a short briefing.
 
 ---
 
-## 6. Talking to Ultron (typing)
+## 7. First-run checklist on the PC
 
-Just type what you want, in normal words. The AI decides which tools to use — you don't need special commands.
+Do these by hand — they are the only real proof:
 
-```
-open my Desktop and show what's there
-find my resume folder
-how much RAM is free?
-create a task: finish project docs tomorrow 10 am
-git status of the Ultron project
-remind me in 20 minutes to drink water
-what's the weather in Kolkata?
-```
-
-Ultron runs the tools, looks at the result, and then answers. Tool activity appears in the log panel.
+- [ ] Dashboard loads, orb centred, no overlap at laptop and monitor resolution.
+- [ ] Microphone: click the mic and speak; text appears.
+- [ ] Voice: ask for a spoken reply; audio plays.
+- [ ] Memory: Settings → Memory, toggle pause/auto-learn, open the memory browser.
+- [ ] Visual Hub: Board → describe → Create → Vertical/Grid → Download PNG.
+- [ ] Your World: turn **Web picks** on, then **Search the open web** (needs internet).
+- [ ] Settings → Privacy: face lock enrol/check/disable (needs camera).
+- [ ] Push-to-talk binding and status (section 10).
+- [ ] Settings → Remote: create a pairing code, verify (optional).
+- [ ] Fill `docs/ARCH_XFCE_QA_MATRIX.md` (18 rows).
 
 ---
 
-## 7. Voice — listening (microphone)
+## 8. Features
 
-Listening uses the **browser's own speech recognition** (Web Speech API). That keeps the PC light, but it has rules.
+| Area | What you get | Honest note |
+|---|---|---|
+| **Memory** | Pause, auto-learn, retention days, delete-all with exact confirmation, provenance label | Automatic learning is skipped when paused/off; explicit remember still works |
+| **Visual memories** | Local photo + caption, bounded size/types, delete | Photos go to a provider only if you ask |
+| **Face lock** | Settings → Privacy: enrol/check/disable, local OpenCV LBPH model | **Convenient unlocking, not a security control.** Camera test pending on a real PC |
+| **Characters** | Ultron/Zora protected, custom personas (max 20) | Personas change wording, not permissions |
+| **Skills** | Reviewed capability cards from the live registry (83) | Nothing runs from the page without approval |
+| **Settings hub** | General / Provider / Character / Memory / Remote / Privacy / About | Keys written to local `.env` (0600), never returned by the API |
+| **Visual designer** | Sections, decisions, vertical + grid, SVG + PNG export | Works locally, no provider needed |
+| **Your World** | Opt-in web picks from bounded local interests | Off by default; no internet = no picks, never invented |
+| **Awareness** | Local time/task note | Off by default; **no** screen/window/camera/audio capture |
+| **Auth** | Optional bearer token: REST 401, WS 4401, origin check, PairGate | Default **off**; loopback/CORS is not authentication |
+| **Remote** | Pairing code + token (TTL 600 s), chat relay | Not a phone, not a mobile app, not end-to-end encrypted |
+| **Peer voice** | 2-peer Opus/WebM relay over `/ws/call` | Server only relays; **not** end-to-end encrypted; not a phone network |
+| **Tray / hotkey** | `cli tray`, `cli pushtotalk listen`, launcher auto-start | Needs a display; sandbox could not exercise it |
+| **Performance** | Bundle budget tripwires, lazy panels, offline banner | Budget check passes locally |
 
-### 7.1 Rules (important)
+---
+
+## 9. Voice — listening and speaking
+
+**Listening** uses the browser's own speech recognition (Web Speech API), so the PC stays light.
 
 | Rule | Why |
 |---|---|
-| Use **Google Chrome** or **Microsoft Edge** | Brave, Opera, Firefox and Electron-type app windows have **no working speech service** |
-| Open the app at **`http://localhost:5173`** or **`http://127.0.0.1:5173`** | Browsers only allow the mic on `localhost` or `https`. `http://192.168.x.x:5173` from another device **will not work** |
-| **Internet on** | Chrome/Edge send the audio to Google/Microsoft to turn it into text |
-| **Allow the microphone** when the browser asks | If you clicked Block: click the 🔒 lock icon in the address bar → Microphone → Allow → reload |
-| Correct mic selected | Chrome: `chrome://settings/content/microphone` · Windows: Settings → System → Sound → Input |
+| Use **Google Chrome** or **Microsoft Edge** | Brave/Opera/Firefox/Electron windows have no working speech service |
+| Open **`http://localhost:5173`** or **`http://127.0.0.1:5173`** | Browsers allow the mic only on localhost/https |
+| Internet on | Chrome/Edge send audio to their speech service |
+| Allow the microphone | Lock icon → Microphone → Allow → reload |
 
-### 7.2 How to use it
+Say the wake word and the command together: **"Hey Ultron, open the calendar."** Wake words: `hey ultron`, `ultron`, `wake up ultron`, `ultron wake up`, `wake up`. The mic pauses while Ultron speaks.
 
-1. Click the **Mic** button in the top bar. It glows — Ultron is now listening for his name.
-2. Say the wake word **and** your command in one breath:
-   **"Hey Ultron, open the calendar."**
-   Or say **"Ultron"**, wait a moment, then say the command within **6 seconds**.
-3. Stop talking. After about **2 seconds of silence** the command is sent.
-4. Ultron answers out loud. **The mic pauses while he speaks** (so he doesn't hear himself), then goes back to listening.
-5. **Say the wake word before every command.** Speech without "Ultron" is ignored — so the TV or other people won't trigger him.
-6. Click the Mic button again to stop listening.
+**Speaking** uses Microsoft Edge neural voices (free, needs internet) via `POST /api/speak`.
 
-**Wake words:** `hey ultron`, `ultron`, `wake up ultron`, `ultron wake up`, `wake up`.
-
-Browsers often mishear "Ultron", so these are accepted too: *altron, ultran, all tron, ul tron, oltron, ok ultron, hi ultron* — and *ultra* / *alton* **when they are the first word** you say (so "an ultra wide monitor" does not wake him). "Electron" and "activate" never wake him.
-
-The words the browser heard are shown under the mic, so you can see what it understood.
-
-### 7.3 Change the listening language
-
-The default is Indian English (`en-IN`), which works best with an Indian accent. To change it, put this in `frontend/.env` and rebuild the frontend (needs Node):
-
-```
-VITE_VOICE_LANG=en-GB
-```
-
-### 7.4 Listening problems — what the message means
-
-| Message / symptom | Fix |
+| Personality | Voice |
 |---|---|
-| *"Voice recognition is unavailable in this browser"* | Use Chrome or Edge |
-| *"The microphone only works on https or localhost"* | Open `http://localhost:5173` on the same PC |
-| *"This browser cannot reach its speech service"* | You're on Brave/Opera/offline — use Chrome/Edge with internet. In Brave, Google's speech service is blocked |
-| *"Speech recognition is blocked here"* | Browser policy or insecure address — use Chrome/Edge at localhost and allow the mic |
-| *"Microphone permission was denied"* | Lock icon → Microphone → Allow → reload |
-| Mic glows but nothing happens | Say **"Hey Ultron"** clearly first; watch the heard text. Check the right input device and its level in Windows sound settings |
-| Stuck on *"Ultron is speaking"* | Fixed: a watchdog now releases the mic automatically if the audio never finishes (within about 15–60 seconds) |
-| Heard text is right but no reply | Check the backend terminal and **Ultron Doctor** — usually a missing AI key |
-
----
-
-## 8. Voice — speaking (Jarvis voice)
-
-Ultron speaks with **Microsoft Edge neural voices** (free, needs internet), via `POST /api/speak`.
-
-| Personality | Voice | Style |
-|---|---|---|
-| Ultron | `en-GB-RyanNeural` rate -4 %, pitch -2 Hz | Calm British butler, like Jarvis |
-| Zora | `en-IN-NeerjaExpressiveNeural` rate -2 %, pitch +1 Hz | Warm and gentle |
+| Ultron | `en-GB-RyanNeural`, rate -4 %, pitch -2 Hz |
+| Zora | `en-IN-NeerjaExpressiveNeural`, rate -2 %, pitch +1 Hz |
 
 Change these in `config.yaml` → `voice`.
 
-**He never reads symbols out.** Before speaking, the text is cleaned:
-
-| On screen | Spoken |
-|---|---|
-| `CPU 12%` | "12 percent" |
-| `6.5 GB / 16 GB` | "6.5 gigabytes of 16 gigabytes" |
-| `C:\Users\Deb\Projects` | "the Projects folder" |
-| `resume_2026.pdf` | "resume 2026 PDF" |
-| `https://python.org` | "Python dot org" |
-| code blocks | "I've put the code on your screen." |
-| JSON / big tables | "The full details are on screen." |
-| `&`, `°C`, `>` | "and", "degrees", "is above" |
-
 ---
 
-## 9. Jarvis full access and the Approve button
+## 10. Push-to-talk, tray and mini window
 
-By default Ultron can work **in any folder** (Desktop, Documents, D: drive…) and run **any shell command**, and it can **find folders by name** ("open my resume folder").
+```bash
+# XFCE shortcut (Ctrl+Super+Space) that opens Ultron ready to listen
+.venv/bin/python -m backend.app.cli pushtotalk bind
+.venv/bin/python -m backend.app.cli pushtotalk status
+.venv/bin/python -m backend.app.cli pushtotalk unbind
 
-Safety stays on:
+# Global hotkey listener for this session (default <ctrl>+<alt>+space)
+.venv/bin/python -m backend.app.cli pushtotalk listen
+# override: ULTRON_HOTKEY='<ctrl>+<alt>+u' .venv/bin/python -m backend.app.cli pushtotalk listen
 
-- **Always blocked:** Windows/system folders, secret files (`.env`, SSH keys, password stores), disk-wiping commands.
-- **Needs one click on Approve:** delete, move/rename, overwrite, and shell commands that change things. The Approve button appears in the top bar with the exact action — nothing runs until you click it.
-- Sending your file contents to a cloud AI also asks first.
+# Optional system tray icon (auto-started by the launcher; ULTRON_TRAY=0 disables)
+.venv/bin/python -m backend.app.cli tray
 
-To go back to strict mode, in `config.yaml`:
-
-```yaml
-security:
-  access_mode: allowlist        # only folders in allowed_directories
-  terminal_policy: allowlist    # only listed commands
+# Experimental mini window (text only, no approvals granted there)
+.venv/bin/python -m backend.app.cli companion
 ```
 
-Or temporarily with environment variables: `ULTRON_ACCESS_MODE=allowlist`, `ULTRON_TERMINAL_POLICY=allowlist`.
+All of these are **opt-in** and need a real desktop session. They were never exercised in the sandbox.
 
 ---
 
-## 10. Ultron and Zora
+## 11. Remote pairing and peer voice
 
-- **Ultron** — main personality: sharp, efficient, a British butler.
-- **Zora** — second personality: calm and caring. Ultron hands over to Zora **automatically** when your messages show stress (the stress score passes the threshold in `config.yaml`), and you'll hear her voice.
+**Chat relay (partial):**
+
+1. Settings → Remote → **Create pairing code** (6-char code + secret token, TTL 600 s).
+2. On the other browser, verify with the code + token.
+3. The paired browser can use the remote chat relay.
+
+**Peer voice (experimental):** Settings → Remote → **Start call**. Two paired browsers relay Opus/WebM audio chunks over `/ws/call` (max 2 peers). The server only relays — it never stores or decodes audio. **Not end-to-end encrypted, not a phone network.**
+
+**Not done:** mobile app, QR pairing, push notifications, real-device microphone test.
 
 ---
 
-## 11. Settings reference
+## 12. Settings reference
 
 | File | What's in it |
 |---|---|
@@ -275,14 +273,20 @@ Or temporarily with environment variables: `ULTRON_ACCESS_MODE=allowlist`, `ULTR
 | `frontend/.env` | Optional: `VITE_API_URL`, `VITE_VOICE_LANG` |
 | `data/` | Your database, memory, logs, backups (stays on your PC) |
 
-Useful environment variables: `GROQ_CHAT_MODEL`, `GEMINI_CHAT_MODEL`, `NVIDIA_CHAT_MODEL`, `ULTRON_ACCESS_MODE`, `ULTRON_TERMINAL_POLICY`, `ULTRON_HOME`.
+Useful environment variables: `GROQ_CHAT_MODEL`, `GEMINI_CHAT_MODEL`, `NVIDIA_CHAT_MODEL`, `ULTRON_ACCESS_MODE`, `ULTRON_TERMINAL_POLICY`, `ULTRON_HOME`, `ULTRON_TRAY`, `ULTRON_HOTKEY`.
+
+Optional local token (recommended on a shared machine):
+
+```bash
+# config.yaml -> security.require_auth: true, then restart; paste the printed token once
+```
 
 ---
 
-## 12. Update to the newest code
+## 13. Update to the newest code
 
 ```bash
-cd Ultron-Personal-V1
+cd Ultron_v_03
 git pull
 python -m pip install -r requirements.txt -c constraints.txt
 ```
@@ -291,49 +295,59 @@ Then start Ultron again. The prebuilt frontend in `frontend/prebuilt/` is update
 
 ---
 
-## 13. Run the tests
+## 14. Run the tests
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest tests/ -q --deselect tests/test_world_monitor_queries.py
+python -m pip install -r requirements-dev.txt
+TZ=Asia/Kolkata python -m pytest -q
 cd frontend && npm ci && npx vitest run && npm run build
 ```
 
-Expected: **529 passed** (backend) and **35 passed** (frontend). `test_world_monitor_queries` calls a live internet API and is skipped for that reason.
+Expected in the development sandbox: **backend 1473 passed / 1 skipped / 263 subtests**, **frontend 201 passed / 36 files**. `scripts/final_verify.sh` runs every sandbox-verifiable gate and prints one summary.
 
-The tests use a fake AI brain and a fake microphone. They check the logic, not your real keys, mic or speakers.
+The tests use a fake AI brain and a fake microphone. They check logic, not your real keys, mic, speakers, camera or tray.
 
 ---
 
-## 14. Troubleshooting
+## 15. Honest limits — what is NOT claimed
+
+- **Not** "tested on Arch/XFCE" — only the install path was exercised in a sandbox; `docs/ARCH_XFCE_QA_MATRIX.md` must be filled on the real PC.
+- **Not** a security audit. The optional local token is not a defence against malicious code running as the same OS user.
+- **Not** end-to-end encrypted remote/voice. The relay passes audio between two peers; it does not store or decode it.
+- **Not** a phone/mobile product. No mobile app, QR, push or carrier integration.
+- **Not** real AI replies without a configured provider key. Without a key the assistant says so.
+- **Not** face-lock security. LBPH is convenient unlocking, not a control.
+- **Not** verified audio/microphone/tray/hotkey/camera in the sandbox — those need your PC.
+- **Not** a claim that deleting a memory proves removal from chat history, exports or backups.
+
+---
+
+## 16. Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| Replies start with `[Offline]` | No working AI key — add one in `.env`, run **Ultron Doctor** |
-| Ultron chats but never uses tools | Use a tool-capable model (defaults are). Check the log panel for tool calls |
-| Voice listening does nothing | See [section 7.4](#74-listening-problems--what-the-message-means) |
-| No sound | Internet needed for Edge TTS; check speakers; click once on the page (browsers block autoplay until you interact) |
-| "Port already in use" | Another Ultron is running — use **Stop Ultron**, or change `server` ports in `config.yaml` |
-| Action waits forever | Look for the **Approve** button in the top bar |
-| Anything else | Run **Ultron Doctor**, and read `data/logs/launcher-ui.log` |
+| Replies say offline | No working AI key — add one in `.env`, run **Ultron Doctor** |
+| `ULTRON START FAILED` | read `data/logs/launcher-ui.log`, then `.venv/bin/python -m backend.app.cli doctor` |
+| Port already in use | another Ultron is running: `.venv/bin/python -m backend.app.cli stop` |
+| No browser opened | open `http://127.0.0.1:5173` manually |
+| `.venv` broken | `bash scripts/install_arch.sh --reinstall-venv` |
+| UI looks stale | `bash scripts/ship_ui.sh` (or re-run the installer) |
+| Voice listening does nothing | Use Chrome/Edge at localhost, allow the mic, check the heard text |
+| No sound | Internet needed for Edge TTS; check speakers; click once on the page (autoplay block) |
+| Action waits forever | look for the **Approve** button in the top bar |
 
 ---
 
-## 15. APIs for developers
+## 17. Project layout and docs
 
-REST: `POST /api/chat` · `POST /api/tools/execute` · `POST /api/actions/confirm` · `GET /api/history` · `GET /api/session-summary/{id}` · `POST /api/speak` · `GET /api/memory/recent` · `POST /api/db/backup` · `GET /api/db/integrity` · `POST /api/db/restore` · `GET /api/providers/status` · `POST /api/personality` · `POST /api/coding-mode` · `GET /api/health`
+| Path | What it is |
+|---|---|
+| `backend/app/` | FastAPI backend, tools, memory, orchestrator, security |
+| `frontend/` | React UI + bundled `prebuilt/` production build |
+| `desktop/` | Tray, hotkey listener, companion mini, doctor |
+| `scripts/` | `install_arch.sh`, `ship_ui.sh`, `final_verify.sh`, budget check |
+| `docs/` | `INSTALL_TODAY.md`, `ARCH_XFCE_GUIDE.md`, `ARCH_XFCE_QA_MATRIX.md`, `RELEASE_CHECKLIST.md`, `PERFORMANCE.md` |
+| `tests/` | Backend regression tests |
+| `STONIC_GAP_PHASED_PLAN.md` | Gap-by-gap plan and honest status audit |
 
-WebSocket: `/ws/chat` · `/ws/events` · `/ws/logs` · `/ws/dashboard`
-
-How it works: the brain gets native tool schemas and runs an inspect → act → observe loop (up to 8 steps). Keyword rules are only hints; the model makes the decision. Risky actions pause for an Approve token tied to the exact action. Memory lives in SQLite (full-text search + vectors). More detail: `SETUP_GUIDE.md`, `docs/api_reference.md`, `docs/testing_strategy.md`.
-
----
-
-## 16. Known limits
-
-These can only be confirmed on your own PC, not in automated tests:
-
-- Live Groq / Gemini / NVIDIA / Tavily / GitHub calls
-- Real microphone and browser speech accuracy
-- Edge-TTS playback through your speakers
-- Windows process control and Spotify desktop control
+Built by **Debjeet (`dubessix`)**. Ultron and Zora are original characters; the Jarvis/FRIDAY inspiration is an interaction style, not copied assets or claimed powers.

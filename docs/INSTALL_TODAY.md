@@ -67,7 +67,7 @@ You should see `ULTRON IS ONLINE`, `Dashboard http://127.0.0.1:5173`, and a brow
   ```
 
 ## 6. Fill the honest checklist
-`docs/ARCH_XFCE_QA_MATRIX.md` — 14 rows, fill by hand. `docs/RELEASE_CHECKLIST.md` for data/rollback.
+`docs/ARCH_XFCE_QA_MATRIX.md` — 18 rows, fill by hand. `docs/RELEASE_CHECKLIST.md` for data/rollback.
 
 ## Troubleshooting
 | Symptom | What to do |
