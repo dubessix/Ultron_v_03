@@ -11,7 +11,7 @@ import { actionOutcome } from './actionOutcome';
 import { pendingReply } from './pendingReply';
 import { isStopCommand, requestStop } from './stopCommand';
 import { connectEvents, planForEvent, planForReturn } from './reminderAlerts';
-import { speakReplyInParts } from './speechQueue';
+import { speakReply } from './speechQueue';
 import { isPlaybackBlocked, playbackProblem } from './speechPlayback';
 
 /**
@@ -578,22 +578,28 @@ export default function App() {
 
   // Watchdog: if a browser never fires "ended" (stalled MSE stream, blocked
   // autoplay, sleeping tab), voice listening would stay paused forever with
-  // "Ultron is speaking". Force-finish after a generous, length-aware limit.
+  // "Ultron is speaking". A length-based timer guessed wrong and cut natural
+  // speech short, so the watchdog now watches real playback progress: audio
+  // events (timeupdate/progress) and streamed chunks refresh the activity
+  // stamp, and only 12 s of total silence releases the mic. A long reply can
+  // therefore play as long as it keeps moving.
   const speechWatchdogRef = useRef(null);
-  const speechExpectedMsRef = useRef(0);
+  const speechActivityRef = useRef(0);
   useEffect(() => {
+    speechActivityRef.current = Date.now();
     if (speechWatchdogRef.current) {
-      clearTimeout(speechWatchdogRef.current);
+      clearInterval(speechWatchdogRef.current);
       speechWatchdogRef.current = null;
     }
     if (!isSpeaking) return undefined;
-    const limit = Math.max(15000, speechExpectedMsRef.current || 0);
-    speechWatchdogRef.current = setTimeout(() => {
-      speechWatchdogRef.current = null;
-      stopSpeaking("watchdog_timeout");
-    }, limit);
+    speechWatchdogRef.current = setInterval(() => {
+      if (Date.now() - speechActivityRef.current > 12000) {
+        speechWatchdogRef.current = null;
+        stopSpeaking("watchdog_timeout");
+      }
+    }, 1000);
     return () => {
-      if (speechWatchdogRef.current) clearTimeout(speechWatchdogRef.current);
+      if (speechWatchdogRef.current) clearInterval(speechWatchdogRef.current);
       speechWatchdogRef.current = null;
     };
   }, [isSpeaking, stopSpeaking]);
@@ -602,8 +608,8 @@ export default function App() {
     stopSpeaking("replaced");
     const requestId = speechRequestRef.current;
     if (!text || text.startsWith("[Offline]")) return { status: "skipped" };
-    // ~13 spoken characters per second, doubled, plus network/start-up slack.
-    speechExpectedMsRef.current = 10000 + Math.ceil(String(text).length / 13) * 2000;
+    // Any audio movement keeps the watchdog happy; a stalled stream is cut.
+    const markSpeechActivity = () => { speechActivityRef.current = Date.now(); };
 
     const fetchController = new AbortController();
     speechFetchControllerRef.current = fetchController;
@@ -647,6 +653,8 @@ export default function App() {
               settled = true;
               audio.onended = null;
               audio.onerror = null;
+              audio.removeEventListener('timeupdate', markSpeechActivity);
+              audio.removeEventListener('progress', markSpeechActivity);
               try { reader?.cancel(); } catch (_e) {}
               if (audioRef.current === controller) audioRef.current = null;
               if (speechFetchControllerRef.current === fetchController) {
@@ -663,6 +671,8 @@ export default function App() {
             addNotification('Voice unavailable', 'TTS audio playback failed.', 'medium');
             controller.finish("error", "audio_playback_failed");
           };
+          audio.addEventListener('timeupdate', markSpeechActivity);
+          audio.addEventListener('progress', markSpeechActivity);
 
           const startPlayback = () => {
             if (playbackStarted || settled) return;
@@ -702,6 +712,7 @@ export default function App() {
                   sourceBuffer.appendBuffer(value);
                 });
                 startPlayback();
+                markSpeechActivity();
               }
               if (!settled && mediaSource.readyState === 'open') mediaSource.endOfStream();
               if (speechFetchControllerRef.current === fetchController) {
@@ -734,6 +745,8 @@ export default function App() {
             settled = true;
             audio.onended = null;
             audio.onerror = null;
+            audio.removeEventListener('timeupdate', markSpeechActivity);
+            audio.removeEventListener('progress', markSpeechActivity);
             if (audioRef.current === controller) audioRef.current = null;
             URL.revokeObjectURL(url);
             if (requestId === speechRequestRef.current) setIsSpeaking(false);
@@ -746,6 +759,8 @@ export default function App() {
           addNotification('Voice unavailable', 'TTS audio playback failed.', 'medium');
           controller.finish("error", "audio_playback_failed");
         };
+        audio.addEventListener('timeupdate', markSpeechActivity);
+        audio.addEventListener('progress', markSpeechActivity);
         try {
           const playResult = audio.play();
           Promise.resolve(playResult).catch((error) => {
@@ -967,7 +982,7 @@ export default function App() {
         }]);
         setAiState("speaking");
         setActivityText("Voice command processed — speaking the response…");
-        void speakReplyInParts(data.content, data.personality || "ultron", speakRef.current).then(() => {
+        void speakReply(data.content, data.personality || "ultron", speakRef.current).then(() => {
           if (data.arrival?.speech) announceReminders(planForEvent(data.arrival, { hidden: false }));
           setAiState("idle");
           if (!data.pending_confirmation?.confirmation_token) {
@@ -1228,7 +1243,7 @@ export default function App() {
         
         setAiState("speaking");
         setActivityText(data.coding ? "Coding response ready — updating coding tools…" : "Response ready — speaking…");
-        let speechSequence = speakReplyInParts(data.content, data.personality || "ultron", speakRef.current);
+        let speechSequence = speakReply(data.content, data.personality || "ultron", speakRef.current);
         handleCodingResponse(data);
         if (data.pending_confirmation?.confirmation_token) {
           setPendingAction({ ...data.pending_confirmation, session_id: data.session_id || sessionIdRef.current });

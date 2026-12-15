@@ -15,18 +15,73 @@ from backend.app.brain.api_key_manager import APIKeyManager
 from backend.app.brain.model_config import get_model, get_embedding_dimensions
 from backend.app.install_paths import CONFIG_PATH
 
-# Lazy-load numpy only when needed (cosine math / embeddings), so the heavy
-# NumPy dependency is NOT pulled into memory at backend boot time. This keeps
-# startup light on 8GB / dual-core hosts while preserving all functionality.
+# NumPy is loaded ONCE at import time and the module reference is cached.
+# numpy 2.4+ refuses a second C-extension initialization with
+# "cannot load module more than once per process"; a lazy import that retried
+# after that error left the episodic memory unsaved. Loading here (before any
+# other import can evict `sys.modules['numpy']`) guarantees one initialization,
+# and a pure-Python fallback keeps memory working even if numpy is broken.
 _np = None
+_numpy_error = None
+try:  # pragma: no cover - runs on every backend boot
+    import numpy as _np
+except Exception as _exc:  # pragma: no cover - broken numpy install only
+    _numpy_error = _exc
+
 
 def _lazy_numpy():
-    """Import numpy lazily on first use and cache the module reference."""
-    global _np
+    """Return the already-imported numpy module, or explain why it is absent."""
     if _np is None:
-        import numpy
-        _np = numpy
+        raise RuntimeError(f"numpy is unavailable: {_numpy_error}")
     return _np
+
+
+def _numpy_or_none():
+    """numpy when importable, else None so callers can use the pure-Python path."""
+    try:
+        return _lazy_numpy()
+    except Exception:
+        return None
+
+
+def _pure_embedding(text: str, dims: int) -> List[float]:
+    """Deterministic offline vector with no NumPy dependency (same formula)."""
+    import math
+
+    raw = hashlib.shake_256(text.encode("utf-8")).digest(dims * 4)
+    values = [
+        (int.from_bytes(raw[index:index + 4], "little") / float(2**32 - 1)) * 2.0 - 1.0
+        for index in range(0, len(raw), 4)
+    ]
+    norm = math.sqrt(sum(value * value for value in values)) or 1.0
+    return [value / norm for value in values]
+
+
+def _pure_norm(vector: List[float]) -> float:
+    """Euclidean norm without numpy."""
+    import math
+
+    return math.sqrt(sum(value * value for value in vector))
+
+
+def _to_float32_blob(embedding: List[float]) -> bytes:
+    """Serialize a vector to the same little-endian float32 BLOB numpy would write."""
+    if _np is not None:
+        return _np.array(embedding, dtype=_np.float32).tobytes()
+    import struct
+
+    values = [float(value) for value in embedding]
+    return struct.pack(f"<{len(values)}f", *values)
+
+
+def _from_float32_blob(blob) -> List[float]:
+    """Read a stored float32 BLOB back into Python floats."""
+    if _np is not None:
+        return _np.frombuffer(blob, dtype=_np.float32).tolist()
+    import struct
+
+    count = len(blob) // 4
+    return list(struct.unpack(f"<{count}f", bytes(blob)[:count * 4]))
 
 # ---------------------------------------------------------------------------
 # V2 Step E: Jarvis memory keeps what matters forever and stays light.
@@ -117,14 +172,18 @@ class VectorStore:
     @staticmethod
     def _deterministic_offline_embedding(text: str, dims: int) -> List[float]:
         """Stable labelled-offline vector without Python hash or global RNG state."""
-        np = _lazy_numpy()
-        raw = hashlib.shake_256(text.encode("utf-8")).digest(dims * 4)
-        integers = np.frombuffer(raw, dtype=np.uint32).astype(np.float64)
-        vector = (integers / float(2**32 - 1)) * 2.0 - 1.0
-        norm = np.linalg.norm(vector)
-        if norm:
-            vector = vector / norm
-        return vector.astype(np.float32).tolist()
+        try:
+            np = _lazy_numpy()
+            raw = hashlib.shake_256(text.encode("utf-8")).digest(dims * 4)
+            integers = np.frombuffer(raw, dtype=np.uint32).astype(np.float64)
+            vector = (integers / float(2**32 - 1)) * 2.0 - 1.0
+            norm = np.linalg.norm(vector)
+            if norm:
+                vector = vector / norm
+            return vector.astype(np.float32).tolist()
+        except Exception:
+            # numpy re-initialization guard or broken install: same vector, no numpy.
+            return _pure_embedding(text, dims)
 
     async def embed(self, text: str) -> tuple:
         """(vector, model name). Never raises: when the embedding service is down or
@@ -275,10 +334,6 @@ class VectorStore:
         if a high similarity exceeds config-defined threshold, halts writing.
         return_status=True returns "saved" / "duplicate" instead of True/False.
         """
-        # Convert list to high-performance NumPy float32 array
-        np = _lazy_numpy()
-        new_vec = np.array(embedding, dtype=np.float32)
-        
         # 1. Run duplicate verification inside the same project scope.
         duplicate_filter = None
         if metadata and metadata.get("project_id"):
@@ -293,8 +348,9 @@ class VectorStore:
                 print(f"[VECTOR_STORE] Duplicate write aborted. Similarity ({top_similarity:.3f}) exceeds threshold ({self.duplicate_threshold}).")
                 return "duplicate" if return_status else False
 
-        # 2. Serialize vector array to raw binary BLOB
-        vec_blob = new_vec.tobytes()
+        # 2. Serialize vector array to raw binary BLOB (numpy when present, else
+        # the identical pure-Python float32 encoding).
+        vec_blob = _to_float32_blob(embedding)
         enriched_metadata = dict(metadata or {})
         enriched_metadata.setdefault("embedding_model", get_model("embedding"))
         enriched_metadata.setdefault("embedding_dimensions", len(embedding))
@@ -343,9 +399,15 @@ class VectorStore:
         newest `vector_scan_limit` automatic memories. Years of memories never load
         into RAM at once; older chats stay findable through the word index (FTS).
         Vectors from another embedding model (or offline ones) are not compared."""
-        np = _lazy_numpy()
-        target_vec = np.array(query_embedding, dtype=np.float32)
-        target_norm = float(np.linalg.norm(target_vec))
+        np = _numpy_or_none()
+        target_vec = np.array(query_embedding, dtype=np.float32) if np is not None else [
+            float(value) for value in query_embedding
+        ]
+        target_norm = (
+            float(np.linalg.norm(target_vec))
+            if np is not None
+            else _pure_norm(target_vec)
+        )
         if target_norm == 0:
             return []
         scan_limit = _memory_setting("vector_scan_limit", 6000, 200, 50000)
@@ -386,14 +448,41 @@ class VectorStore:
                 # offline vectors only match offline vectors (and real only real)
                 if (stored_model == OFFLINE_EMBEDDING) != (embedding_model == OFFLINE_EMBEDDING):
                     continue
-            db_vec = np.frombuffer(row["embedding"], dtype=np.float32)
-            if db_vec.shape != target_vec.shape:
+            db_vec = (
+                np.frombuffer(row["embedding"], dtype=np.float32)
+                if np is not None
+                else _from_float32_blob(row["embedding"])
+            )
+            if len(db_vec) != len(target_vec):
                 continue  # old model size: re-embed to migrate
             candidates.append((row, row_metadata))
             vectors.append(db_vec)
 
         if not vectors:
             return []
+        if np is None:
+            # Same cosine ranking without numpy (bounded slice, so it stays cheap).
+            import math
+
+            scores = []
+            for db_vec in vectors:
+                norm = _pure_norm(db_vec) or 1.0
+                dot = sum(left * right for left, right in zip(db_vec, target_vec))
+                scores.append(dot / (norm * target_norm))
+            order = sorted(range(len(scores)), key=lambda index: -scores[index])[
+                : max(1, int(limit))
+            ]
+            return [
+                {
+                    "id": candidates[i][0]["id"],
+                    "content": candidates[i][0]["content"],
+                    "similarity": float(scores[i]),
+                    "metadata": candidates[i][1],
+                    "created_at": candidates[i][0]["created_at"],
+                }
+                for i in order
+                if math.isfinite(scores[i]) and scores[i] != 0
+            ]
         matrix = np.vstack(vectors)
         norms = np.linalg.norm(matrix, axis=1)
         norms[norms == 0] = np.inf
@@ -429,8 +518,7 @@ class VectorStore:
         updated_metadata.pop("needs_reembed", None)
         if model_name == OFFLINE_EMBEDDING:
             updated_metadata["needs_reembed"] = True
-        np = _lazy_numpy()
-        blob = np.array(embedding, dtype=np.float32).tobytes()
+        blob = _to_float32_blob(embedding)
         with get_db_connection() as conn:
             cursor = conn.execute(
                 "UPDATE vector_memories SET content = ?, embedding = ?, metadata = ? WHERE id = ?;",

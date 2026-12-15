@@ -228,7 +228,7 @@ Everything else — typing, tools, memory, settings, visual designer, remote —
 
 Say the wake word and the command together: **"Hey Ultron, open the calendar."** Wake words: `hey ultron`, `ultron`, `wake up ultron`, `ultron wake up`, `wake up`. **Say the wake word before every command** — speech without "Ultron" is ignored. **Click the Mic button again to stop listening.** The mic pauses while Ultron speaks.
 
-**Speaking** uses Microsoft Edge neural voices (free, needs internet) via `POST /api/speak`.
+**Speaking** uses Microsoft Edge neural voices (free, needs internet) via `POST /api/speak`. The whole reply is synthesized as **one continuous MP3 stream** (single request, streamed to the browser), so there is no silence between sentences. A progress watchdog releases the mic only if playback actually stalls for 12 s — it never cuts a reply that is still moving.
 
 | Personality | Voice |
 |---|---|
@@ -347,6 +347,7 @@ The tests use a fake AI brain and a fake microphone. They check logic, not your 
 | UI looks stale | `bash scripts/ship_ui.sh` (or re-run the installer) |
 | Voice listening does nothing | Use Chrome/Edge at localhost, allow the mic, check the heard text |
 | No sound | Internet needed for Edge TTS; check speakers; click once on the page (autoplay block) |
+| Voice still stops between sentences | Update (`git pull`) — replies are now one continuous stream, not one request per sentence |
 | Action waits forever | look for the **Approve** button in the top bar |
 
 ---
