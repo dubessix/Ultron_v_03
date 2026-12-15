@@ -63,6 +63,9 @@ class CallRelay:
                 try:
                     if isinstance(message, (bytes, bytearray)):
                         await peer.send_bytes(bytes(message))
+                    elif isinstance(message, (dict, list)):
+                        # Control frames (e.g. peer_left) must stay valid JSON.
+                        await peer.send_json(message)
                     else:
                         await peer.send_text(str(message))
                 except Exception:  # noqa: BLE001 - a dead peer is dropped on leave

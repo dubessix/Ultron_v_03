@@ -583,6 +583,7 @@ async def websocket_call_endpoint(websocket: WebSocket, code: str = "", token: s
     if state == "full":
         await websocket.close(code=4403)
         return
+    await websocket.accept()
     await websocket.send_json({"type": "state", "state": state, "peers": call_relay.relay.peers(code)})
     try:
         while True:

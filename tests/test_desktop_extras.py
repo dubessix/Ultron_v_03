@@ -46,6 +46,9 @@ def test_call_relay_joins_two_peers_and_relays_between_them():
     assert asyncio.run(room.relay("CODE1", a, b"chunk")) is True
     assert b.sent[-1] == ("bytes", b"chunk")
     assert a.sent == []
+    # Control frames (peer_left) must be valid JSON, not Python repr.
+    assert asyncio.run(room.relay("CODE1", a, {"type": "peer_left", "peers": 1})) is True
+    assert b.sent[-1] == ("json", {"type": "peer_left", "peers": 1})
     asyncio.run(room.leave("CODE1", a))
     assert room.peers("CODE1") == 1
     asyncio.run(room.leave("CODE1", b))
@@ -59,6 +62,52 @@ def test_call_relay_ignores_unknown_room():
 
     room = CallRelay()
     assert asyncio.run(room.relay("NOPE", _FakeSocket(), b"x")) is False
+
+
+def test_call_endpoint_accepts_before_sending_state(monkeypatch):
+    """The websocket must be accepted before any send; otherwise ASGI raises 500."""
+    import asyncio
+
+    import backend.app.main as main_module
+    from backend.app.core import call_relay
+
+    class _RecordingSocket:
+        def __init__(self) -> None:
+            self.accepted = False
+            self.sent: list = []
+            self.closed = False
+
+        async def accept(self) -> None:
+            self.accepted = True
+
+        async def send_json(self, payload: dict) -> None:
+            self.sent.append(payload)
+
+        async def receive(self):
+            return {"type": "websocket.disconnect"}
+
+        async def close(self, code: int = 1000) -> None:
+            self.closed = True
+
+    async def _run():
+        class _Store:
+            @staticmethod
+            def verify(code, token):
+                return {"code": code} if code == "C1" else None
+
+        monkeypatch.setattr(main_module, "_ws_token_ok", lambda ws: True)
+        monkeypatch.setitem(
+            __import__("sys").modules, "backend.app.security.remote_session", type("M", (), {"store": _Store()})
+        )
+        socket = _RecordingSocket()
+        await main_module.websocket_call_endpoint(socket, "C1", "t")
+        return socket
+
+    socket = asyncio.run(_run())
+    assert socket.accepted is True
+    assert socket.sent and socket.sent[0]["type"] == "state"
+    assert call_relay.relay.peers("C1") == 0
+
 
 
 # ------------------------------------------------------------------ face lock

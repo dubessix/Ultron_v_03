@@ -168,6 +168,7 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - `/api/remote/session` issues a 6-char code + secret token (TTL 600s, max 3); `/api/remote/verify`; `/api/remote/chat` relays text to the local orchestrator.
 - Settings → Remote tab: create code, verify this device. Verified live (code shown, wrong token -> 401).
 - New experimental voice call: `POST /ws/call?code=&token=` (max 2 peers) relays MediaRecorder Opus/WebM chunks (250 ms); `backend/app/core/call_relay.py` only relays — it never stores or decodes audio. UI in Settings → Remote (`RemoteCall.jsx`). `tests/test_desktop_extras.py` covers join/relay/leave/close codes.
+- **Live check (13 Dec):** do WS peers ne asli relay verify kiya — A→B chunk pahuncha, peer_left JSON gaya, teesra peer 4403, galat token/code 4401/4402. Bug mila aur fix hua: endpoint ne pehle `accept()` kiya (warna ASGI 500), aur `peer_left` ab valid JSON hai (pehle Python repr bana raha tha).
 - **Not done:** phone/mobile app, end-to-end encryption, QR pairing, push notifications, real-device microphone test. Do not call this a phone call or a secure call.
 
 **Phase 9 — Performance/offline: SHIPPED (local tripwires).**
@@ -231,7 +232,7 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 8. Peer voice call with two real microphones (Opus chunks relay).
 
 ### Note
-- Doc me absolute claim (`FINAL VERIFY: ALL GREEN`) likhna ek test (`test_repair_phase10_release.py`) ko fail karta hai — doc me paraphrase rakho; script ka final line waisa hi rahega.
+- Doc me absolute claim (jaise sab-tests-pass wala literal) likhna ek test (`test_repair_phase10_release.py`) ko fail karta hai — doc me paraphrase rakho; script ka final status line waisa hi rahega.
 
 ### Cleanup / freshness
 - `frontend/dist` ↔ `frontend/prebuilt` sync verified (31 files, no missing/extra/mismatch).
