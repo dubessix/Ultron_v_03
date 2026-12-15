@@ -56,7 +56,9 @@ class TestTiming(unittest.IsolatedAsyncioTestCase):
     def spoken(self):
         return [e for _c, e in self.manager.events if e["speak"]]
 
-    async def test_quick_step_is_shown_but_never_spoken(self):
+    async def test_quick_step_is_narrated_immediately(self):
+        # The owner asked not to be left in silence while a tool runs, so even a
+        # fast step is spoken from the first moment.
         with patch.object(live_progress, "SLOW_SECONDS", 0.2):
             step = await live_progress.Step("apps", {"action": "open", "name": "chrome"}, "s1").start()
             await asyncio.sleep(0.05)
@@ -65,15 +67,16 @@ class TestTiming(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.manager.events), 1)
         channel, event = self.manager.events[0]
         self.assertEqual(channel, "events")
-        self.assertEqual(event, {"type": "ultron_progress", "text": "Processing an app request", "speak": False,
+        self.assertEqual(event, {"type": "ultron_progress", "text": "Processing an app request", "speak": True,
                                  "tool": "apps", "session_id": "s1"})
 
-    async def test_slow_step_speaks_once(self):
+    async def test_slow_step_speaks_again_while_still_running(self):
         with patch.object(live_progress, "SLOW_SECONDS", 0.1):
             step = await live_progress.Step("terminal_run", {"command": "npm install"}, "s1").start()
             await asyncio.sleep(0.3)
             step.done()
-        self.assertEqual([e["text"] for e in self.spoken()], ["Processing a command request"])
+        self.assertEqual([e["text"] for e in self.spoken()],
+                         ["Processing a command request", "Processing a command request"])
 
     async def test_private_model_preamble_is_not_broadcast(self):
         with patch.object(live_progress, "SLOW_SECONDS", 0.05):
@@ -81,7 +84,10 @@ class TestTiming(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.2)
             step.done()
         self.assertEqual(self.manager.events[0][1]["text"], "Processing a file search")
-        self.assertEqual([e["text"] for e in self.spoken()], ["Processing a file search"])
+        self.assertTrue(self.manager.events[0][1]["speak"])
+        self.assertNotIn("Let me look", str(self.manager.events))
+        self.assertEqual([e["text"] for e in self.spoken()],
+                         ["Processing a file search", "Processing a file search"])
 
     async def test_no_screen_connected_is_fine(self):
         live_progress.set_manager(None)
@@ -118,6 +124,7 @@ class TestAgentLoopTalks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out["content"], "Chrome is open, Sir.")
         texts = [e["text"] for _c, e in manager.events if e["type"] == "ultron_progress"]
         self.assertEqual(texts, ["Processing an app request"])
+        self.assertTrue(manager.events[0][1]["speak"], "the step is narrated immediately")
         self.assertEqual(manager.events[0][1]["session_id"], "s9")
 
 
@@ -157,19 +164,21 @@ class TestBrainTalksWhileWorking(unittest.IsolatedAsyncioTestCase):
                 project_id="personal", project_root=None, coding_turn=False, provider_for_turn="groq")
         return out, [e for _c, e in manager.events if e.get("type") == "ultron_progress"]
 
-    async def test_brains_own_line_is_shown_then_spoken_while_the_tool_runs(self):
+    async def test_step_is_spoken_immediately_while_the_tool_runs(self):
         first = {"content": "Opening Chrome, Sir.",
                  "tool_calls": [{"id": "c1", "name": "apps", "arguments": {"action": "open", "name": "chrome"}}]}
         out, events = await self.run_loop(first, tool_seconds=0.2)
         self.assertEqual([(e["text"], e["speak"]) for e in events],
-                         [("Processing an app request", False), ("Processing an app request", True)])
+                         [("Processing an app request", True), ("Processing an app request", True)])
         self.assertEqual(out["content"], "Chrome is open, Sir.", "the final answer is separate")
 
-    async def test_quick_tool_shows_the_line_but_does_not_talk_over_the_answer(self):
+    async def test_quick_tool_is_narrated_too(self):
+        # No silence for a fast tool: the activity line is spoken at once. The
+        # answer waits for it in the browser instead of talking over it.
         first = {"content": "Opening Chrome, Sir.",
                  "tool_calls": [{"id": "c1", "name": "apps", "arguments": {"action": "open", "name": "chrome"}}]}
         _out, events = await self.run_loop(first, tool_seconds=0.0)
-        self.assertEqual([e["speak"] for e in events], [False])
+        self.assertEqual([e["speak"] for e in events], [True])
 
     async def test_bad_line_falls_back_to_plain_built_line(self):
         first = {"content": "Running `ls /home`",

@@ -230,6 +230,8 @@ Say the wake word and the command together: **"Hey Ultron, open the calendar."**
 
 **Speaking** uses Microsoft Edge neural voices (free, needs internet) via `POST /api/speak`. The whole reply is synthesized as **one continuous MP3 stream** (single request, streamed to the browser), so there is no silence between sentences. A progress watchdog releases the mic only if playback actually stalls for 12 s — it never cuts a reply that is still moving.
 
+**He also talks while he works.** Every tool step (a web search, reading a file, running a command, opening an app…) is announced out loud as it starts — "Processing a web search", "Processing a file read request" — instead of staying silent until the answer. These lines are deliberately **generic**: they never say your search words, file paths or commands. If an answer arrives while an announcement is still playing, the answer waits for it rather than cutting it mid-word. (A browser-only preference `ultron.progressVoice.v1` in `localStorage` can turn these work announcements off or limit them to quiet hours; the activity line in the UI always shows them.)
+
 | Personality | Voice |
 |---|---|
 | Ultron | `en-GB-RyanNeural`, rate -4 %, pitch -2 Hz |
@@ -348,6 +350,7 @@ The tests use a fake AI brain and a fake microphone. They check logic, not your 
 | Voice listening does nothing | Use Chrome/Edge at localhost, allow the mic, check the heard text |
 | No sound | Internet needed for Edge TTS; check speakers; click once on the page (autoplay block) |
 | Voice still stops between sentences | Update (`git pull`) — replies are now one continuous stream, not one request per sentence |
+| Ultron is silent while searching/working | Update (`git pull`) — every tool step is now announced out loud as it starts |
 | Action waits forever | look for the **Approve** button in the top bar |
 
 ---

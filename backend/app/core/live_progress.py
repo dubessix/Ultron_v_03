@@ -122,7 +122,13 @@ def spoken_preamble(content: Any) -> Optional[str]:
 
 
 class Step:
-    """One generic request status, shown now and spoken only when slow."""
+    """One generic request status, shown and spoken from the first moment.
+
+    The owner asked not to be left in silence while Ultron works ("if he is
+    searching, tell me"), so the activity line is spoken immediately instead of
+    only after `SLOW_SECONDS`. The text stays generic and privacy-safe: no tool
+    arguments, no model preamble.
+    """
 
     def __init__(self, tool_id: str, args: Optional[dict], session_id: str, preamble: Optional[str] = None):
         # Broadcast listeners are not authenticated. Never put prompts, tool
@@ -143,14 +149,17 @@ class Step:
         self._timer: Optional[asyncio.Task] = None
 
     async def start(self) -> "Step":
-        await publish(self._event(self.preamble or self.text, speak=False))
+        # Narrate immediately: a fast tool (a web search, a file read) must not
+        # leave the owner in silence. The line names the activity, never the
+        # arguments (see __init__).
+        await publish(self._event(self.text, speak=True))
         self._timer = asyncio.create_task(self._speak_if_still_going())
         return self
 
     async def _speak_if_still_going(self) -> None:
         try:
-            await asyncio.sleep(PREAMBLE_SECONDS if self.preamble else SLOW_SECONDS)
-            await publish(self._event(self.preamble or self.text, speak=True))
+            await asyncio.sleep(SLOW_SECONDS)
+            await publish(self._event(self.text, speak=True))
         except asyncio.CancelledError:
             pass
 

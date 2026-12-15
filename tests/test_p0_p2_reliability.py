@@ -47,6 +47,7 @@ def test_progress_broadcast_excludes_private_command_and_model_preamble():
                 await asyncio.sleep(.03)
                 step.done()
             assert [event['text'] for event in sink.events] == ['Processing a command request', 'Processing a command request']
+            assert all(event['speak'] is True for event in sink.events), 'narrated from the first moment'
             assert 'super-private-token' not in str(sink.events)
         finally:
             live_progress.set_manager(None)

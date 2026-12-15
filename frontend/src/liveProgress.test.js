@@ -23,6 +23,12 @@ describe('live progress', () => {
   it('rejects missing or unknown session identity to avoid cross-session speech', () => {
     expect(progressAction(event, { processing: true, sessionId: null })).toBeNull();
     expect(progressAction({ ...event, session_id: null }, { processing: true, sessionId: 's1' })).toBeNull();
+    expect(progressAction({ ...event, session_id: 's2' }, { processing: true, sessionId: 's1' })).toBeNull();
     expect(progressAction({ ...event, speak: 'false' }, { processing: true, sessionId: 's1' }).speak).toBe(false);
+  });
+
+  it('allows a deliberate empty-session broadcast (the rate-limit wait line)', () => {
+    const out = progressAction({ ...event, session_id: '' }, { processing: true, sessionId: 's1' });
+    expect(out).toEqual({ text: 'Running npm install', speak: true });
   });
 });

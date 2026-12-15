@@ -6,6 +6,7 @@ import NotificationToast from './components/NotificationToast';
 import { api, apiBase, executeTool, websocketBase, withToken } from './api';
 import { progressAction } from './liveProgress';
 import { allowProgressSpeech, shouldSpeakProgress } from './progressPreferences';
+import { waitForNarration } from './narrationWait';
 import { updateActionTimeline, markUncertainAfterDisconnect, mergeRecoveredActionTimeline } from './actionTimeline';
 import { actionOutcome } from './actionOutcome';
 import { pendingReply } from './pendingReply';
@@ -71,6 +72,10 @@ export default function App() {
   const [eventConnection, setEventConnection] = useState('connecting');
   const [historyStatus, setHistoryStatus] = useState('not_loaded');
   const lastProgressSpeechRef = useRef(0);
+  // The tool-progress narration currently speaking (a promise from speakResponse).
+  // A reply waits for it instead of cutting it mid-word, so "Searching the web"
+  // is heard whole before the answer starts.
+  const narrationSpeechRef = useRef(null);
   // One first-open briefing attempt per browser page; localStorage prevents repeats that day.
   const briefingAttemptedRef = useRef(false);
   // Voice dispatch uses refs for same-tick exclusion and the latest canonical
@@ -605,6 +610,8 @@ export default function App() {
   }, [isSpeaking, stopSpeaking]);
 
   const speakResponse = useCallback(async (text, personality = "ultron", options = {}) => {
+    const speakable = Boolean(text) && !String(text).startsWith("[Offline]");
+    if (!options.narration && speakable) await waitForNarration(narrationSpeechRef.current);
     stopSpeaking("replaced");
     const requestId = speechRequestRef.current;
     if (!text || text.startsWith("[Offline]")) return { status: "skipped" };
@@ -829,7 +836,13 @@ export default function App() {
           setActivityText(`${step.text}…`);
           if (step.speak && shouldSpeakProgress() && allowProgressSpeech(lastProgressSpeechRef.current)) {
             lastProgressSpeechRef.current = Date.now();
-            speakRef.current?.(step.text, personalityRef.current);
+            // Narration: spoken immediately by the backend, and a reply that
+            // arrives while it plays waits for it instead of cutting it short.
+            const utterance = speakRef.current?.(step.text, personalityRef.current, { narration: true });
+            narrationSpeechRef.current = utterance;
+            Promise.resolve(utterance).catch(() => {}).finally(() => {
+              if (narrationSpeechRef.current === utterance) narrationSpeechRef.current = null;
+            });
           }
         }
         return;
