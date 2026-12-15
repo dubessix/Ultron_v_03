@@ -154,7 +154,7 @@ def _for_this_os(step: dict) -> bool:
 
 class RoutineArgs(BaseModel):
     name: str = Field("", max_length=80, description="Routine name as said, e.g. 'coding mode'.")
-    action: Literal["run", "list"] = Field("run", description="run the routine, or list the saved routines.")
+    action: Literal["run", "list", "preview"] = Field("run", description="run, list, or preview a saved routine without running steps.")
 
 
 class RoutineTool(BaseTool):
@@ -190,7 +190,44 @@ class RoutineTool(BaseTool):
         if match is None:
             return {"success": False, "data": {"routines": names, "file": str(routines_path())},
                     "error": f"No routine called '{kwargs.get('name')}'. Saved: {', '.join(names) or 'none'}."}
+        if kwargs.get("action") == "preview":
+            return self._preview(match, routines[match])
         return await self._run(match, routines[match])
+
+    @staticmethod
+    def _preview(name: str, steps: list) -> Dict[str, Any]:
+        """Describe step types without executing tools or returning argument values."""
+        from backend.app.memory.structured_memory import bounded_text
+        from backend.app.tools.tool_registry import ToolRegistry
+
+        registry = ToolRegistry()
+        project = last_project()
+        preview = []
+        runnable = [s for s in steps if isinstance(s, dict) and _for_this_os(s)]
+        for number, step in enumerate(runnable[:MAX_STEPS], 1):
+            tool_id = str(step.get("tool") or "").strip()
+            label = bounded_text(step.get("say") or tool_id or f"step {number}", 80)
+            entry = {"number": number, "label": label, "tool": tool_id[:100]}
+            if not _for_this_os(step):
+                entry["status"] = "other_os"
+            elif not tool_id or tool_id in BLOCKED_STEP_TOOLS:
+                entry["status"] = "blocked"
+            else:
+                tool = registry.get_tool(tool_id)
+                if tool is None:
+                    entry["status"] = "unavailable"
+                else:
+                    try:
+                        args = _fill(step.get("args") or {}, project)
+                        if not isinstance(args, dict):
+                            raise ValueError("args must be a mapping")
+                        tool.args_model(**args)
+                        entry["status"] = "requires_approval_or_skipped" if tool.permission_for_arguments(args) >= 2 else "may_run"
+                    except Exception:
+                        entry["status"] = "invalid"
+            preview.append(entry)
+        return {"success": True, "data": {"routine": name, "steps": preview,
+                "truncated": len(runnable) > MAX_STEPS, "ignored_steps": len(steps) - len(runnable)}, "error": None}
 
     async def _run(self, name: str, steps: list) -> Dict[str, Any]:
         from backend.app.core import stop_signal

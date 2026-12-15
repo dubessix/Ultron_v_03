@@ -95,14 +95,19 @@ describe('reminder alerts', () => {
     class FakeSocket { constructor(url) { this.url = url; sockets.push(this); } close() {} }
     const timers = [];
     const onEvent = vi.fn();
+    const onConnection = vi.fn();
     const stop = connectEvents('ws://x/ws/events', onEvent, {
       WebSocketImpl: FakeSocket,
+      onConnection,
       setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
       clearTimer: () => {},
     });
+    sockets[0].onopen();
+    expect(onConnection).toHaveBeenCalledWith('connected');
     sockets[0].onmessage({ data: JSON.stringify({ type: 'reminder_triggered' }) });
     expect(onEvent).toHaveBeenCalledTimes(1);
     sockets[0].onclose();
+    expect(onConnection).toHaveBeenCalledWith('disconnected');
     expect(timers[0].ms).toBe(2000);
     timers[0].fn();
     expect(sockets).toHaveLength(2);

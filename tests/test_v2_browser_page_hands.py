@@ -76,7 +76,8 @@ class TestBrainCanFindThem(unittest.TestCase):
     def test_menu_lists_page_hands_and_screen_vision_and_stays_small(self):
         menu = build_tool_menu(ToolRegistry().get_registered_ids())
         self.assertIn("browser_page(action=look|click|type|scroll", menu)
-        self.assertIn("screenshot(?question, ?image_path", menu)
+        self.assertIn("screenshot(capture requires approval", menu)
+        self.assertIn("approve transfer to Gemini using image_path + question", menu)
         self.assertLess(len(menu) // 4, 1200)  # V2.1: +manage_note +fetch_page
 
     def test_words_attach_the_full_schemas(self):

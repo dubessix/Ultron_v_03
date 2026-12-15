@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, Literal, Optional
+from typing import Any, ClassVar, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -594,7 +594,7 @@ class FileActionsArgs(BaseModel):
 
 
 class FileActionsTool(BaseTool):
-    SKIP = {"node_modules", "__pycache__", ".git", ".venv", "venv", "site-packages", "appdata",
+    SKIP: ClassVar[set[str]] = {"node_modules", "__pycache__", ".git", ".venv", "venv", "site-packages", "appdata",
             "$recycle.bin", "windows", "program files", "program files (x86)", "programdata", "proc", "sys",
             "snap", ".cache", "cache", "temp", "tmp"}
 
@@ -724,7 +724,7 @@ class ClipboardTool(BaseTool):
         for argv in _clip_commands(write):
             if not shutil.which(argv[0]):
                 continue
-            code, out, err = await _run(argv, stdin=kwargs.get("text") if write else None)
+            code, out, _err = await _run(argv, stdin=kwargs.get("text") if write else None)
             if code != 0:
                 continue
             if write:
@@ -747,10 +747,25 @@ class ClipboardTool(BaseTool):
 # ---------------------------------------------------------------------------
 # Screenshot
 # ---------------------------------------------------------------------------
+MAX_VISION_BYTES = 15 * 1024 * 1024
+
+
+def read_bounded_image(path: Path) -> bytes:
+    """Read at most one bounded image; also used to bind approval to its bytes."""
+    with path.open("rb") as stream:
+        image = stream.read(MAX_VISION_BYTES + 1)
+    if not image:
+        raise ValueError("Image is empty.")
+    if len(image) > MAX_VISION_BYTES:
+        raise ValueError("Image exceeds the 15 MiB limit.")
+    return image
+
+
 class ScreenshotArgs(BaseModel):
     open_after: bool = Field(False, description="Open the picture after saving.")
     question: str = Field("", description="Look and answer, e.g. 'read the error'. Empty = only save.")
     image_path: str = Field("", description="Look at this image file instead of taking a screenshot.")
+    image_sha256: str = Field("", description="System-managed content fingerprint for exact image-transfer approval.")
 
 
 class ScreenshotTool(BaseTool):
@@ -759,43 +774,52 @@ class ScreenshotTool(BaseTool):
             tool_id="screenshot",
             name="Screenshot",
             description=("Take a screenshot (saved to Pictures/Ultron) and, with a question, LOOK at it: "
-                         "read errors, explain what is on screen. Also looks at any image file."),
+                         "read errors or explain a separately reviewed image. Analysis sends the image to Gemini."),
             category="system",
             tags=["screenshot", "screen shot", "capture screen", "snap", "what's on my screen", "see",
                   "look", "read this error", "vision", "image"],
             permission_level=1,
             args_model=ScreenshotArgs,
-            usage_examples=["screenshot()", "screenshot(question='read the error on screen')",
-                            "screenshot(image_path='~/Pictures/photo.jpg', question='what is this?')"],
+            usage_examples=["screenshot()", "screenshot(image_path='~/Pictures/photo.jpg', question='what is this?')"],
         )
 
     async def execute(self, **kwargs) -> Dict[str, Any]:
         question = str(kwargs.get("question") or "").strip()
         image_path = str(kwargs.get("image_path") or "").strip()
         if image_path:
-            return await self._look_at_file(image_path, question)
+            return await self._look_at_file(image_path, question, str(kwargs.get("image_sha256") or ""))
+        if question:
+            return _fail("Capture the screenshot first, review it, then request analysis of the saved image. Image analysis sends it to Gemini.")
         shot = await self._capture(bool(kwargs.get("open_after")))
         if not shot["success"] or not question:
             return shot
         return await self._look(Path(shot["data"]["saved_to"]), question, shot["data"])
 
-    _MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+    _MIME: ClassVar[dict[str, str]] = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
              ".gif": "image/gif", ".bmp": "image/bmp", ".heic": "image/heic"}
 
-    async def _look_at_file(self, raw: str, question: str) -> Dict[str, Any]:
+    async def _look_at_file(self, raw: str, question: str, expected_sha256: str = "") -> Dict[str, Any]:
         path = Path(os.path.expandvars(raw)).expanduser()
         if not path.is_file():
             return _fail(f"No image file at {path}.")
         if path.suffix.lower() not in self._MIME:
             return _fail(f"{path.name} is not a picture I can look at (png, jpg, webp, gif, bmp).")
-        return await self._look(path, question or "What is in this picture?", {"image": str(path)})
+        if not expected_sha256:
+            return _fail("Image analysis needs a separate exact approval after reviewing the image.")
+        return await self._look(path, question or "What is in this picture?", {"image": str(path)}, expected_sha256)
 
-    async def _look(self, path: Path, question: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    async def _look(self, path: Path, question: str, data: Dict[str, Any], expected_sha256: str = "") -> Dict[str, Any]:
         """Send the picture to the vision model; the saved file is kept either way."""
         from backend.app.router import get_orchestrator
 
         try:
-            image = await asyncio.to_thread(path.read_bytes)
+            import hashlib
+            import hmac
+
+            image = await asyncio.to_thread(read_bounded_image, path)
+            actual_sha256 = hashlib.sha256(image).hexdigest()
+            if not expected_sha256 or not hmac.compare_digest(actual_sha256, expected_sha256):
+                return _fail("The image changed after approval; review it and request a new approval. Nothing was sent.", **data)
             answer = await get_orchestrator().router.look_at_image(
                 image, self._MIME.get(path.suffix.lower(), "image/png"), question)
         except Exception as exc:  # no key, offline, busy: say it plainly
@@ -822,11 +846,12 @@ class ScreenshotTool(BaseTool):
         for argv in plans:
             if not shutil.which(argv[0]):
                 continue
-            code, _out, err = await _run(argv, timeout=20)
+            code, _out, _err = await _run(argv, timeout=20)
             if code == 0 and target.exists() and target.stat().st_size > 0:
                 if open_after:
                     await asyncio.to_thread(FileActionsTool._open, target, False)
-                return _ok(saved_to=str(target), size_kb=round(target.stat().st_size / 1024))
+                return _ok(saved_to=str(target), size_kb=round(target.stat().st_size / 1024),
+                           privacy_note="Saved locally until you delete it. Review the image before requesting cloud analysis.")
         return _fail("No screenshot program worked. On XFCE/X11 check xfce4-screenshooter or scrot. "
                      "On Wayland a compositor-supported capture tool or portal integration is required.")
 

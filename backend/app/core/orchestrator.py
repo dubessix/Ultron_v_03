@@ -401,6 +401,11 @@ class CognitiveOrchestrator:
         main conversation flow. Runs as a background task (non-blocking).
         """
         try:
+            # Phase 1: the owner can pause learning or disable automatic learning.
+            from backend.app.memory.memory_settings import automatic_learning_allowed
+
+            if not automatic_learning_allowed():
+                return
             # Token saver: only persist important turns (project/decision/plans).
             if not self.memory.gate.should_save(user_prompt):
                 return
@@ -776,10 +781,18 @@ class CognitiveOrchestrator:
         waiting = get_pending_action_registry().awaiting_for_session(session_id)
         if answer == "no":
             if waiting:
-                get_pending_action_registry().claim(waiting["confirmation_token"], session_id, cancel=True)
-                get_pending_action_registry().set_awaiting(session_id, None)
+                registry = get_pending_action_registry()
+                claimed = registry.claim(waiting["confirmation_token"], session_id, cancel=True)
+                if not claimed.get("valid"):
+                    return tool_id, args, {"success": False, "data": {
+                        "message": "Cancellation could not be confirmed. The action may already have started; check its outcome before retrying."},
+                        "error": "Cancellation could not be confirmed.", "status": "UNKNOWN_OUTCOME"}
+                registry.set_awaiting(session_id, None)
+                from backend.app.core import live_progress
+                await live_progress.publish_claimed_action(claimed.get("action"), "cancelled", 3)
                 return tool_id, args, {"success": True, "data": {
-                    "message": "Cancelled. Nothing was changed.", "cancelled_tool": waiting["tool_id"]}, "error": None}
+                    "message": "That pending action was cancelled before it started. Earlier steps may already have changed something.",
+                    "cancelled_tool": waiting["tool_id"]}, "error": None}
             return tool_id, args, {"success": True, "data": {"message": "Owner said no. Do not do it."}, "error": None}
 
         if waiting:
@@ -1063,7 +1076,8 @@ class CognitiveOrchestrator:
                     self._dispatch_log("info", "Stopped by the owner.")
                     return {
                         "content": stop_signal.STOPPED_REPLY
-                        + (f" {len(finished)} step(s) were already done." if finished else " Nothing was changed."),
+                        + (f" {len(finished)} earlier step(s) reported success; verify their effects." if finished
+                           else " No earlier step reported success in this turn; check for possible partial changes."),
                         "called_tool_ids": called,
                         "tool_results": results,
                         "pending_confirmation": None,
@@ -1132,10 +1146,12 @@ class CognitiveOrchestrator:
                 else:
                     from backend.app.core import live_progress
 
-                    step = await live_progress.Step(
-                        tool_id, call.get("arguments") or {}, session_id,
-                        live_progress.spoken_preamble(response.get("content")) if index == 0 else None,
-                    ).start()
+                    step = await live_progress.Step(tool_id, call.get("arguments") or {}, session_id).start()
+                    action_id = str(uuid.uuid4())
+                    await live_progress.publish({
+                        "type": "ultron_action_event", "action_id": action_id,
+                        "session_id": session_id, "tool": tool_id, "state": "running", "sequence": 1,
+                    })
                     try:
                         arguments, result = await self._execute_native_agent_call(
                             call,
@@ -1145,8 +1161,27 @@ class CognitiveOrchestrator:
                             project_root=project_root,
                             resume_context=resume_context,
                         )
+                    except BaseException:
+                        await live_progress.publish({
+                            "type": "ultron_action_event", "action_id": action_id,
+                            "session_id": session_id, "tool": tool_id, "state": "unknown", "sequence": 2,
+                        })
+                        raise
                     finally:
                         step.done()
+                    if result.get("status") == "PENDING_CONFIRMATION":
+                        # Correlation is best effort; it never grants or consumes approval.
+                        try:
+                            from backend.app.security.pending_actions import get_pending_action_registry
+                            get_pending_action_registry().bind_action_event(
+                                result.get("confirmation_token"), session_id, tool_id, action_id)
+                        except Exception:
+                            pass
+                    await live_progress.publish({
+                        "type": "ultron_action_event", "action_id": action_id,
+                        "session_id": session_id, "tool": tool_id,
+                        "state": live_progress.result_state(result), "sequence": 2,
+                    })
                 if wire_name != tool_id and not meta_error and wire_name not in CONTROL_TOOL_IDS and tool_id not in CONTROL_TOOL_IDS:
                     result = self._repair_hint_for_meta_call(tool_id, result, registry)
                     tools = self._attach_tool_schema(tools, tool_id, registry)
@@ -1359,11 +1394,11 @@ class CognitiveOrchestrator:
             "means call tools now. Never describe what you would do or tell the owner to do it.\n"
             "- Multi-step jobs: plan silently, run the steps in order feeding each result into the "
             "next, check the result (list, read, status, build), then reply once.\n"
-            "- Talk while working: with each tool call write ONE short plain line saying what you are "
-            "doing now (\"Opening your Downloads, Sir.\", \"Installing it now.\"). Never a result or "
-            "\"done\" before the tool confirms it; no symbols, paths or code in that line.\n"
+            "- Talk while working: the interface reports tool-request progress. Never claim a result "
+            "before the tool confirms it; do not output private arguments as progress.\n"
             "- Live facts (weather, news, prices, PC status, anything recent): use a tool, never guess.\n"
-            "- A step fails: try one other route (other tool, path or command), then say plainly what failed.\n"
+            "- A step fails: try one other route only for safe reads; for writes, external actions or uncertain "
+            "outcomes, check actual state first and never blindly retry. Say plainly what failed.\n"
             "- Never ask permission in words for what he asked: call the tool. The app itself asks "
             "before risky steps. Something he did NOT ask for (a reminder, a timer, closing an app): "
             "offer it in one short line (\"Shall I set a reminder for your exam, Sir?\") and wait.\n"
@@ -1387,8 +1422,8 @@ class CognitiveOrchestrator:
             "~/Documents/Ultron unless he names a place, a clear name like MS_Dhoni_Biography.md), "
             "open it for him, and reply with two or three lines on what is in it and where. Never "
             "shorten what he asked to be full.\n"
-            "- Final reply: short, warm and natural like Jarvis, result first in real words, one to "
-            "three sentences (\"Demon Slayer is playing, Sir.\"), never a bare \"Done\". "
+            "- Final reply: warm and natural, result first in real words; respect the chosen reply detail "
+            "and explicit user requests, never a bare \"Done\". "
             "But when he asks you to read, list or tell him something "
             "(news, a file, a list), give all of it.\n"
         )
@@ -1552,8 +1587,11 @@ class CognitiveOrchestrator:
         self._turn_owner_yes = False
 
         # Fix #9: restore persisted personality for this session if provided.
-        if initial_personality and initial_personality in ("ultron", "zora"):
-            if self.personalities.state.active_personality != initial_personality:
+        # Phase 2: also accept an owner-created persona id.
+        if initial_personality:
+            from backend.app.personas.store import is_known_persona
+
+            if is_known_persona(initial_personality) and self.personalities.state.active_personality != initial_personality:
                 self.personalities.update_state(
                     personality=initial_personality,
                     reason="Restored from session",
@@ -1686,8 +1724,21 @@ class CognitiveOrchestrator:
 
         active_profile = self.personalities.get_personality(current_personality)
         system_prompt = active_profile.get_system_prompt(formatted_history)
+        if current_personality == "ultron":
+            from backend.app.core.conversation_preferences import ultron_language_instruction
+            system_prompt += ultron_language_instruction()
+        from backend.app.core.conversation_preferences import reply_style_instruction
+        system_prompt += reply_style_instruction(input_source)
         if input_source == "voice":
             system_prompt += self._voice_input_policy(voice_alias_suggestions)
+        # Phase 2: an owner-created persona adds a fixed behaviour instruction.
+        # Built-in Ultron/Zora already carry their own profile prompt.
+        try:
+            from backend.app.personas.store import persona_instruction
+
+            system_prompt += persona_instruction(current_personality)
+        except Exception as exc:
+            print(f"[COGNITIVE_ORCHESTRATOR] Warning: persona instruction skipped: {exc}")
 
         # Jarvis-style long-term memory injection (episodic + semantic recall).
         # Force a light recall on coding turns so Ultron remembers the project

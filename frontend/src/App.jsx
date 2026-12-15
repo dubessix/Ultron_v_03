@@ -3,8 +3,10 @@ import { applyWidgetAction } from './widgetActions';
 import { createPresenceTracker } from './arrival';
 import AppShell from './components/AppShell';
 import NotificationToast from './components/NotificationToast';
-import { api, apiBase, executeTool, websocketBase } from './api';
+import { api, apiBase, executeTool, websocketBase, withToken } from './api';
 import { progressAction } from './liveProgress';
+import { allowProgressSpeech, shouldSpeakProgress } from './progressPreferences';
+import { updateActionTimeline, markUncertainAfterDisconnect, mergeRecoveredActionTimeline } from './actionTimeline';
 import { actionOutcome } from './actionOutcome';
 import { pendingReply } from './pendingReply';
 import { isStopCommand, requestStop } from './stopCommand';
@@ -23,7 +25,21 @@ export default function App() {
   const [providerStatus, setProviderStatus] = useState(null);
   const [systemMetrics, setSystemMetrics] = useState(null);
   
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(() => {
+    try {
+      const id = window.sessionStorage.getItem('ultron.activeSession.v1');
+      return id && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null;
+    } catch (_error) { return null; }
+  });
+  const [projectId, setProjectId] = useState(() => {
+    try {
+      const id = window.sessionStorage.getItem('ultron.activeProject.v1');
+      return id && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : 'personal';
+    } catch (_error) { return 'personal'; }
+  });
+  useEffect(() => {
+    try { window.sessionStorage.setItem('ultron.activeProject.v1', projectId); } catch (_error) { /* tab storage unavailable */ }
+  }, [projectId]);
   const [activePersonality, setActivePersonality] = useState("ultron");
   const [personalitySaving, setPersonalitySaving] = useState(false);
   const [aiState, setAiState] = useState("idle");
@@ -34,6 +50,7 @@ export default function App() {
   const processingRef = useRef(false);
   useEffect(() => { processingRef.current = isProcessing; }, [isProcessing]);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [lastVoiceRequestMs, setLastVoiceRequestMs] = useState(null);
   // Coding Mode (NVIDIA brain) — manual toggle synced to backend /api/coding-mode
   const [codingMode, setCodingMode] = useState(false);
   const [codingModeSaving, setCodingModeSaving] = useState(false);
@@ -50,6 +67,10 @@ export default function App() {
   const [voicePreferenceSaving, setVoicePreferenceSaving] = useState(false);
   // Real-time operational log (Log tab)
   const [logs, setLogs] = useState([]);
+  const [actionTimeline, setActionTimeline] = useState([]);
+  const [eventConnection, setEventConnection] = useState('connecting');
+  const [historyStatus, setHistoryStatus] = useState('not_loaded');
+  const lastProgressSpeechRef = useRef(0);
   // One first-open briefing attempt per browser page; localStorage prevents repeats that day.
   const briefingAttemptedRef = useRef(false);
   // Voice dispatch uses refs for same-tick exclusion and the latest canonical
@@ -57,6 +78,47 @@ export default function App() {
   const sessionIdRef = useRef(sessionId);
   const voiceRequestInFlightRef = useRef(false);
   sessionIdRef.current = sessionId;
+  // Secure client ID enables first-turn correlation; server allocates if unavailable.
+  const chooseProject = (next) => {
+    if (!next || next === projectId || isProcessing || isSpeaking || confirmingAction || voiceRequestInFlightRef.current || pendingActionRef.current) return;
+    // Never carry the old project's visible messages or session into a new scope.
+    sessionIdRef.current = null;
+    setSessionId(null);
+    setProjectId(next);
+    setMessages([]);
+    setActionTimeline([]);
+    setCodingLog([]);
+    setVoiceClarification(null);
+    setActivityText('Project changed. A new chat session will start on your next message.');
+  };
+  const ensureSessionId = () => {
+    if (sessionIdRef.current) return sessionIdRef.current;
+    let id = null;
+    try { id = globalThis.crypto?.randomUUID?.() || null; } catch (_error) { /* server allocates */ }
+    if (id) { sessionIdRef.current = id; setSessionId(id); }
+    return id;
+  };
+  useEffect(() => {
+    setActionTimeline([]);
+    try {
+      if (sessionId) window.sessionStorage.setItem('ultron.activeSession.v1', sessionId);
+      else window.sessionStorage.removeItem('ultron.activeSession.v1');
+    } catch (_error) { /* history replay is unavailable without session storage */ }
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId || eventConnection !== 'connected') return undefined;
+    let active = true;
+    setHistoryStatus('loading');
+    api('/api/actions/history', { method: 'POST', body: JSON.stringify({ session_id: sessionId }) })
+      .then(data => {
+        if (!Array.isArray(data?.items)) throw new Error('Invalid history');
+        if (!active) return;
+        setActionTimeline(previous => mergeRecoveredActionTimeline(previous, data.items, sessionId));
+        setHistoryStatus('available');
+      }).catch(() => { if (active) setHistoryStatus('unavailable'); });
+    return () => { active = false; };
+  }, [sessionId, eventConnection]);
 
   // Widget floating toggle states (Requirement: Remember coordinates & state)
   const [widgetState, setWidgetState] = useState({
@@ -739,13 +801,21 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.WebSocket !== 'function') return undefined;
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    const stop = connectEvents(`${websocketBase()}/ws/events?client_id=web-reminders`, (event) => {
+    const stop = connectEvents(withToken(`${websocketBase()}/ws/events?client_id=web-reminders`), (event) => {
+      if (event?.type === 'ultron_action_event') {
+        setActionTimeline(previous => updateActionTimeline(previous, event, sessionIdRef.current));
+        return;
+      }
       if (event?.type === 'ultron_progress') {
         // V2 Step C7: say along while working (spoken only for slow steps).
         const step = progressAction(event, { processing: processingRef.current, sessionId: sessionIdRef.current });
         if (step) {
+          setAiState('working');
           setActivityText(`${step.text}…`);
-          if (step.speak) speakRef.current?.(step.text, personalityRef.current);
+          if (step.speak && shouldSpeakProgress() && allowProgressSpeech(lastProgressSpeechRef.current)) {
+            lastProgressSpeechRef.current = Date.now();
+            speakRef.current?.(step.text, personalityRef.current);
+          }
         }
         return;
       }
@@ -769,7 +839,10 @@ export default function App() {
         return;
       }
       announceReminders(plan);
-    });
+    }, { onConnection: (state) => {
+      setEventConnection(state);
+      if (state === 'disconnected') { setHistoryStatus('unavailable'); setActionTimeline(markUncertainAfterDisconnect); }
+    } });
     const onVisible = () => { if (!isHidden()) announceReminders(planForReturn()); };
     document.addEventListener('visibilitychange', onVisible);
     onVisible();  // anything queued before a reload
@@ -854,12 +927,14 @@ export default function App() {
 
     try {
       const apiUrl = apiBase;
+      const requestSessionId = ensureSessionId();
+      const voiceRequestStarted = performance.now();
       const response = await fetch(`${apiUrl}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          session_id: sessionIdRef.current,
-          project_id: "personal",
+          session_id: requestSessionId,
+          project_id: projectId,
           content: userText,
           // Provenance only. Browser STT text is sent; raw microphone audio is not.
           input_source: "voice",
@@ -868,6 +943,7 @@ export default function App() {
 
       if (response.ok) {
         const data = await response.json();
+        setLastVoiceRequestMs(Math.round(performance.now() - voiceRequestStarted));
         if (data.session_id) {
           sessionIdRef.current = data.session_id;
           setSessionId(data.session_id);
@@ -988,7 +1064,7 @@ export default function App() {
   // The provider finishes first; the backend then sends one exact completed-content
   // frame plus real progress/events instead of simulated token timing.
   const wsRef = useRef(null);
-  const sendViaWS = (text) => {
+  const sendViaWS = (text, requestSessionId) => {
     return new Promise((resolve) => {
       const apiUrl = apiBase;
       const wsBase = websocketBase();
@@ -1009,7 +1085,7 @@ export default function App() {
       };
 
       try {
-        ws = new WebSocket(`${wsBase}/ws/chat?client_id=web`);
+        ws = new WebSocket(withToken(`${wsBase}/ws/chat?client_id=web`));
       } catch (error) {
         finish(null, true, error.message || 'WebSocket could not be created.');
         return;
@@ -1017,7 +1093,7 @@ export default function App() {
       wsRef.current = ws;
       ws.onopen = () => {
         try {
-          ws.send(JSON.stringify({ content: text, session_id: sessionId || "" }));
+          ws.send(JSON.stringify({ content: text, session_id: requestSessionId || "", project_id: projectId }));
           openedAndSent = true;
         } catch (error) {
           finish(null, true, error.message || 'WebSocket send failed.');
@@ -1047,6 +1123,7 @@ export default function App() {
             events: msg.events || [],
             structured_action: msg.structured_action || {},
             session_id: msg.session_id || null,
+            project_id: msg.project_id || null,
             provider_route: msg.provider_route || {},
             pending_confirmation: msg.pending_confirmation || null,
             memory_provenance: msg.memory_provenance || [],
@@ -1121,14 +1198,15 @@ export default function App() {
     try {
       // Stream through WebSocket. REST fallback is allowed only if the request
       // was never sent, preventing duplicate tool/chat side effects.
-      const wsResult = await sendViaWS(userText);
+      const requestSessionId = ensureSessionId();
+      const wsResult = await sendViaWS(userText, requestSessionId);
       let data = wsResult.data;
       if (!data && wsResult.canFallback) {
         data = await api('/api/chat', {
           method: 'POST',
           body: JSON.stringify({
-            session_id: sessionId,
-            project_id: 'personal',
+            session_id: requestSessionId,
+            project_id: projectId,
             content: userText,
           }),
         });
@@ -1143,7 +1221,9 @@ export default function App() {
           sender: "ai",
           text: data.content || "",
           personality: data.personality || "ultron",
-          response_ms: data.response_ms
+          response_ms: data.response_ms,
+          memory_provenance: data.memory_provenance || [],
+          project_id: data.project_id || null
         }]);
         
         setAiState("speaking");
@@ -1243,6 +1323,15 @@ export default function App() {
         pendingAction={pendingAction}
         confirmingAction={confirmingAction}
         logs={logs}
+        actionTimeline={actionTimeline}
+        eventConnection={eventConnection}
+        historyStatus={historyStatus}
+        projectId={projectId}
+        onChooseProject={chooseProject}
+        projectSwitchDisabled={isProcessing || isSpeaking || confirmingAction || Boolean(pendingAction)}
+        lastVoiceRequestMs={lastVoiceRequestMs}
+        sessionId={sessionId}
+        onSelectPersonality={setActivePersonality}
       />
 
       {/* ==============================================================================

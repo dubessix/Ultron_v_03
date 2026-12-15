@@ -11,6 +11,27 @@ const API_BASE = (configuredApiBase === undefined
 
 export const apiBase = API_BASE;
 
+// Phase 5: optional local pairing token. Stored only in this browser.
+const TOKEN_KEY = 'ultron.localToken';
+
+export function getLocalToken() {
+  try { return window.localStorage.getItem(TOKEN_KEY) || ''; } catch (_error) { return ''; }
+}
+
+export function setLocalToken(value) {
+  try {
+    if (value) window.localStorage.setItem(TOKEN_KEY, String(value));
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch (_error) { /* storage unavailable; the session simply stays unpaired */ }
+}
+
+/** Append the pairing token to a WebSocket URL when one is stored. */
+export function withToken(url) {
+  const token = getLocalToken();
+  if (!token) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
+
 export function websocketBase() {
   if (/^https?:\/\//.test(API_BASE)) return API_BASE.replace(/^http/, 'ws');
   if (typeof window !== 'undefined') {
@@ -25,10 +46,18 @@ export function websocketBase() {
  */
 export async function api(path, options = {}) {
   const url = `${API_BASE}${path}`;
+  const token = getLocalToken();
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   });
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ultron:unauthorized'));
+  }
   if (!res.ok) {
     let detail = '';
     try {

@@ -133,6 +133,7 @@ export function connectEvents(url, onEvent, {
   WebSocketImpl = globalThis.WebSocket,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
+  onConnection = () => {},
 } = {}) {
   let socket = null;
   let timer = null;
@@ -144,16 +145,17 @@ export function connectEvents(url, onEvent, {
     try {
       socket = new WebSocketImpl(url);
     } catch {
+      onConnection('disconnected');
       schedule();
       return;
     }
-    socket.onopen = () => { delay = 2000; };
+    socket.onopen = () => { delay = 2000; onConnection('connected'); };
     socket.onmessage = (message) => {
       let data;
       try { data = JSON.parse(message.data); } catch { return; }
       onEvent(data);
     };
-    socket.onclose = () => { socket = null; schedule(); };
+    socket.onclose = () => { socket = null; onConnection('disconnected'); schedule(); };
     socket.onerror = () => { try { socket?.close(); } catch { /* already closed */ } };
   };
 

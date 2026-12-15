@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, executeTool } from '../../api';
+import VisualMemories from '../VisualMemories';
 
 const CATEGORY_LABELS = Object.freeze({
   explicit: 'Explicit',
@@ -62,6 +63,49 @@ export default function MemoryWidget({ personality = 'ultron' }) {
   const [operation, setOperation] = useState('');
   const [editing, setEditing] = useState(null);
   const [pending, setPending] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [showVisual, setShowVisual] = useState(false);
+  const [confirmPrune, setConfirmPrune] = useState(false);
+
+  const loadSettings = async () => {
+    try {
+      const result = await api('/api/settings/memory');
+      setSettings(result.settings);
+    } catch (_error) {
+      setSettings(null);
+    }
+  };
+
+  useEffect(() => { loadSettings(); }, []);
+
+  async function saveSettings(patch) {
+    setSettingsBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api('/api/settings/memory', { method: 'POST', body: JSON.stringify(patch) });
+      setSettings(result.settings);
+      setNotice('Memory preference saved.');
+    } catch (err) {
+      setError(err.message || 'Could not save memory preference.');
+    } finally {
+      setSettingsBusy(false);
+    }
+  }
+
+  async function pruneNow() {
+    setSettingsBusy(true);
+    try {
+      const result = await api(`/api/settings/memory/prune?project_id=${encodeURIComponent(filters.project)}`, { method: 'POST' });
+      setNotice(`Retention applied. Deleted ${result.deleted} automatic memor${result.deleted === 1 ? 'y' : 'ies'}.`);
+      await load(filters);
+    } catch (err) {
+      setError(err.message || 'Retention prune failed.');
+    } finally {
+      setSettingsBusy(false);
+    }
+  }
 
   const load = async (activeFilters = filters) => {
     setStatus('loading');
@@ -205,7 +249,10 @@ export default function MemoryWidget({ personality = 'ultron' }) {
               <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/90">Project memory</h2>
             </div>
             <p className="mt-1 text-[8px] leading-relaxed text-white/35">
-              Local SQLite records only · exact search · secrets redacted
+              Local SQLite records · project-scoped filter · redaction is best-effort
+            </p>
+            <p className="mt-1 text-[8px] leading-relaxed text-white/45">
+              Correct or forget individual memories below. This does not delete chat history or backups. Use the controls to pause automatic learning, limit retention, or keep photo memories.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -246,7 +293,88 @@ export default function MemoryWidget({ personality = 'ultron' }) {
             </div>
           ))}
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3" aria-label="Memory controls">
+          <button
+            type="button"
+            disabled={settingsBusy || !settings}
+            onClick={() => saveSettings({ paused: !settings?.paused })}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[8px] font-bold uppercase tracking-wider disabled:opacity-40 ${settings?.paused ? 'border-amber-400/30 bg-amber-500/10 text-amber-200' : 'border-white/10 bg-white/[0.03] text-white/55 hover:text-white/85'}`}
+          >
+            {settings?.paused ? 'Memory paused' : 'Pause auto-memory'}
+          </button>
+          <button
+            type="button"
+            disabled={settingsBusy || !settings}
+            onClick={() => saveSettings({ auto_learn: !settings?.auto_learn })}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[8px] font-bold uppercase tracking-wider disabled:opacity-40 ${settings?.auto_learn ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200' : 'border-white/10 bg-white/[0.03] text-white/55 hover:text-white/85'}`}
+          >
+            {settings?.auto_learn ? 'Auto-learn on' : 'Auto-learn off'}
+          </button>
+          <label className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[8px] font-bold uppercase tracking-wider text-white/55">
+            Keep days
+            <input
+              type="number"
+              min="0"
+              max="3650"
+              defaultValue={settings?.retention_days ?? 0}
+              disabled={settingsBusy || !settings}
+              aria-label="Retention days"
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (!Number.isNaN(value)) saveSettings({ retention_days: Math.max(0, Math.min(3650, value)) });
+              }}
+              className="h-6 w-14 rounded border border-white/10 bg-[#080B0F] px-1 text-[9px] text-white/80 outline-none"
+            />
+          </label>
+          {confirmPrune ? (
+            <span className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={settingsBusy || !settings || !settings.retention_days}
+                onClick={async () => { setConfirmPrune(false); await pruneNow(); }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-400/30 bg-amber-500/10 px-2.5 text-[8px] font-bold uppercase tracking-wider text-amber-200 disabled:opacity-40"
+              >
+                Confirm delete old automatic memories
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmPrune(false)}
+                className="inline-flex h-8 items-center rounded-md border border-white/10 px-2.5 text-[8px] font-bold uppercase tracking-wider text-white/45"
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={settingsBusy || !settings || !settings.retention_days}
+              onClick={() => setConfirmPrune(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2.5 text-[8px] font-bold uppercase tracking-wider text-white/55 hover:text-white/85 disabled:opacity-40"
+            >
+              Apply retention now
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowVisual((value) => !value)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2.5 text-[8px] font-bold uppercase tracking-wider text-white/55 hover:text-white/85"
+          >
+            {showVisual ? 'Hide visual memories' : 'Visual memories'}
+          </button>
+          <span className="text-[8px] text-white/35">
+            {settings?.paused
+              ? 'Automatic learning is paused; explicit "remember this" still works.'
+              : 'Only meaningful turns are learned automatically.'}
+          </span>
+        </div>
       </section>
+
+      {showVisual && (
+        <section className="shrink-0 rounded-lg border border-white/[0.07] bg-black/15 p-3">
+          <VisualMemories project={filters.project} accent={isZora ? 'pink' : 'emerald'} />
+        </section>
+      )}
 
       <form onSubmit={applyFilters} className="grid shrink-0 grid-cols-12 gap-2 rounded-lg border border-white/[0.07] bg-black/15 p-2.5" aria-label="Memory filters">
         <label className="col-span-3 min-w-0">

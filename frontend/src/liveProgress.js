@@ -6,8 +6,10 @@
 
 export function progressAction(event, { processing, sessionId } = {}) {
   if (!event || event.type !== 'ultron_progress' || !processing) return null;
-  if (sessionId && event.session_id && event.session_id !== sessionId) return null;
+  // Events are broadcast; missing identity must never be treated as a match.
+  // A first-turn update may be missed until the backend session id is known.
+  if (!sessionId || !event.session_id || event.session_id !== sessionId) return null;
   const text = String(event.text || '').replace(/[_#*`~<>{}[\]|\\/]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
   if (!text) return null;
-  return { text, speak: Boolean(event.speak) };
+  return { text, speak: event.speak === true };
 }

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronRight, CircleCheck, Send } from 'lucide-react';
 import { getPersonalityTheme } from '../theme/personalityTheme';
+import { ACTION_LABELS } from '../actionTimeline';
 
 // One size for every pill in the header (Chat, Log, Connected): same height,
 // text centred both ways, so the row lines up.
@@ -21,21 +22,26 @@ export default function RightPanel({
   isProcessing, 
   activePersonality,
   backendStatus,
-  logs = []
+  logs = [],
+  actionTimeline = [],
+  eventConnection = 'connecting',
+  historyStatus = 'not_loaded'
 }) {
   const [tab, setTab] = useState("voice");
-  const scrollRef = useRef(null);
+  const chatScrollRef = useRef(null);
   const logScrollRef = useRef(null);
   const activeTheme = getPersonalityTheme(activePersonality);
   const rawName = String(activeTheme.name || "Ultron");
   const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1).toLowerCase();
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const panel = chatScrollRef.current;
+    if (panel && messages.length) panel.scrollTop = panel.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
-    logScrollRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const panel = logScrollRef.current;
+    if (panel && logs.length) panel.scrollTop = panel.scrollHeight;
   }, [logs]);
 
   return (
@@ -81,7 +87,7 @@ export default function RightPanel({
 
       {/* VOICE TAB — conversation, listening and speaking states */}
       {tab === "voice" && (
-        <div className="ultron-chat-scroll min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto pr-1 no-visible-scrollbar 2xl:space-y-4">
+        <div ref={chatScrollRef} className="ultron-chat-scroll min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto pr-1 no-visible-scrollbar 2xl:space-y-4">
           {messages.length === 0 ? (
             <div className="ultron-chat-empty flex h-full flex-col items-center justify-center gap-4 p-4 text-center 2xl:gap-5 2xl:p-6">
               <div className="w-8 h-8 rounded-full border border-[#7DD3FC]/10 bg-[#7DD3FC]/5 flex items-center justify-center text-[#7DD3FC] animate-pulse 2xl:h-10 2xl:w-10">
@@ -115,6 +121,13 @@ export default function RightPanel({
                       {isUser ? "Debjeet" : msg.personality ? msg.personality : "System"}
                     </span>
                     <p className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.7] text-white/90 2xl:text-[12px]">{msg.text}</p>
+                    {msg.sender === "ai" && Array.isArray(msg.memory_provenance) && msg.memory_provenance.length > 0 && (
+                      <details className="mt-2 text-white/60">
+                        <summary>Memory context supplied ({msg.memory_provenance.length})</summary>
+                        <p>Sources were supplied to the model; this does not prove each was used or is correct.</p>
+                        <ul>{msg.memory_provenance.slice(0, 8).map((source, index) => <li key={index}>{String(source?.source_type || 'unknown source').replaceAll('_', ' ')}{source?.project_id ? ` · project ${String(source.project_id).slice(0, 100)}` : ''}</li>)}</ul>
+                      </details>
+                    )}
                     {msg.sender === "ai" && msg.response_ms !== undefined && (
                       <span className="mt-2 block text-right font-mono text-[7px] uppercase tracking-wider opacity-35">
                         {msg.response_ms}ms
@@ -125,7 +138,6 @@ export default function RightPanel({
               );
             })
           )}
-          <div ref={scrollRef} />
         </div>
       )}
 
@@ -145,7 +157,16 @@ export default function RightPanel({
 
       {/* LOG TAB — real-time operational activity */}
       {tab === "log" && (
-        <div className="min-h-0 min-w-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-white/[0.07] bg-black/30 p-2.5 pr-1 font-mono text-[10px] no-visible-scrollbar 2xl:p-3 2xl:text-[11px]">
+        <div ref={logScrollRef} className="min-h-0 min-w-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto rounded-lg border border-white/[0.07] bg-black/30 p-2.5 pr-1 font-mono text-[10px] no-visible-scrollbar 2xl:p-3 2xl:text-[11px]">
+          <section aria-label="Tool activity timeline" className="mb-3 border-b border-white/10 pb-2">
+            <h3 className="text-sky-200">Tool activity</h3>
+            <p className="text-white/40">Live events: {eventConnection}. Last reported tool-call states; underlying work may continue. Recent states may be restored after reconnect and can be incomplete. In-flight and approval states are unknown after recovery.</p>
+            {actionTimeline.length === 0 ? <p className="text-white/40">{historyStatus === 'unavailable' ? 'History unavailable; no outcome assumed.' : historyStatus === 'loading' ? 'Loading recent history…' : 'No reported tool events available for this session.'}</p> : actionTimeline.map(item => (
+              <div key={item.id} className="mt-1 break-words text-white/75">
+                <strong>{item.tool.replaceAll('_', ' ')}</strong> — {ACTION_LABELS[item.state]}
+              </div>
+            ))}
+          </section>
           {logs.length === 0 ? (
             <p className="text-white/30">No activity yet. Ask Ultron to run a tool — you'll see real-time logs here.</p>
           ) : (
@@ -160,7 +181,6 @@ export default function RightPanel({
               </div>
             ))
           )}
-          <div ref={logScrollRef} />
         </div>
       )}
 

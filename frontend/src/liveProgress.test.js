@@ -11,16 +11,18 @@ describe('live progress', () => {
 
   it('ignores other sessions, other events and empty text', () => {
     expect(progressAction(event, { processing: true, sessionId: 's2' })).toBeNull();
-    expect(progressAction({ type: 'reminder_triggered' }, { processing: true })).toBeNull();
-    expect(progressAction({ ...event, text: '  ' }, { processing: true })).toBeNull();
+    expect(progressAction({ type: 'reminder_triggered' }, { processing: true, sessionId: 's1' })).toBeNull();
+    expect(progressAction({ ...event, text: '  ' }, { processing: true, sessionId: 's1' })).toBeNull();
   });
 
   it('never gives the voice symbols', () => {
-    const out = progressAction({ ...event, text: 'Reading src/App.jsx {x}' }, { processing: true });
+    const out = progressAction({ ...event, text: 'Reading src/App.jsx {x}' }, { processing: true, sessionId: 's1' });
     expect(out.text).toBe('Reading src App.jsx x');
   });
 
-  it('a new session (no id yet) still hears it', () => {
-    expect(progressAction(event, { processing: true, sessionId: null }).speak).toBe(true);
+  it('rejects missing or unknown session identity to avoid cross-session speech', () => {
+    expect(progressAction(event, { processing: true, sessionId: null })).toBeNull();
+    expect(progressAction({ ...event, session_id: null }, { processing: true, sessionId: 's1' })).toBeNull();
+    expect(progressAction({ ...event, speak: 'false' }, { processing: true, sessionId: 's1' }).speak).toBe(false);
   });
 });

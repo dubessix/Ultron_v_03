@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { SidebarTabs, CoreLinks, WorkspaceDeck } from './WorkspacePanels';
 vi.mock('./LeftPanel', () => ({ default: ({ backendStatus }) => <div>Telemetry {backendStatus}</div> }));
-vi.mock('../api', () => ({ executeTool: vi.fn() }));
+vi.mock('../api', () => ({ executeTool: vi.fn(), api: vi.fn(path => Promise.resolve({ language: path.includes('ultron-language') ? 'auto' : 'en-IN' })) }));
 afterEach(cleanup);
 
 // YourWorldPanel uses the global fetch for /api/your_world.
@@ -39,14 +39,14 @@ describe('Approved workspace shell', () => {
   expect(screen.getByRole('tab', { name: 'System' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByText('Telemetry OFFLINE')).toBeTruthy();
  });
- it('offers local drafts and launches existing research', () => {
+ it('offers local drafts and launches existing research', async () => {
   const toggleWidget = vi.fn();
   render(<WorkspaceDeck toggleWidget={toggleWidget} onCoreSection={vi.fn()} />);
   expect(screen.getByLabelText('Diagram steps')).toBeTruthy();
-  expect(screen.getByText(/does not inspect or generate your project architecture/)).toBeTruthy();
+  expect(screen.getByText(/AI suggestions do not inspect files or run commands/)).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: 'Sources' }));
   // V2.1: the Sources workspace now really fetches pages (fetch_page tool).
-  expect(screen.getByLabelText('Page URL')).toBeTruthy();
+  expect(await screen.findByLabelText('Page URL')).toBeTruthy();
   expect(screen.getByText(/no summary, no invented sources/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Open existing research/ }));
   expect(toggleWidget).toHaveBeenCalledWith('deep_research');
@@ -60,7 +60,7 @@ describe('Approved workspace shell', () => {
  it('shows real settings boundaries and a return control', () => {
   const close = vi.fn();
   render(<WorkspaceDeck coreSection="Settings" onCoreSection={close} />);
-  expect(screen.getByText(/No new permissions/)).toBeTruthy();
+  expect(screen.getByText(/Provider keys, voice, character, memory and privacy/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back to workspace' }));
   expect(close).toHaveBeenCalledWith(null);
  });

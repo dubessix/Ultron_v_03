@@ -48,6 +48,12 @@ function stateProfile(aiState, amplitude) {
       distortion: 0.004 + voiceAmplitude * 0.012,
     };
   }
+  if (state === 'awaiting_approval') {
+    return { ...profile, speed: 0.00012, scale: 1.02, halo: true };
+  }
+  if (state === 'error') {
+    return { ...profile, speed: 0.00007, alpha: 0.55 };
+  }
   if (state === 'interrupted') {
     return { ...profile, speed: 0.001, alpha: 0.35, distortion: 0.075 };
   }
@@ -70,10 +76,13 @@ export default function BlobCanvas({
   aiState = 'idle',
   personality = 'ultron',
   amplitude = 0,
+  reduceMotion = false,
 }) {
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
   const [presentation, setPresentation] = useState(viewportClass);
+  const [systemReduceMotion, setSystemReduceMotion] = useState(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
   const isFullHdViewport = presentation === 'fullhd';
   const theme = getPersonalityTheme(personality);
 
@@ -81,6 +90,14 @@ export default function BlobCanvas({
     const updatePresentationSize = () => setPresentation(viewportClass());
     window.addEventListener('resize', updatePresentationSize);
     return () => window.removeEventListener('resize', updatePresentationSize);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!media) return undefined;
+    const changed = (event) => setSystemReduceMotion(Boolean(event.matches));
+    media.addEventListener?.('change', changed);
+    return () => media.removeEventListener?.('change', changed);
   }, []);
 
   useEffect(() => {
@@ -104,8 +121,8 @@ export default function BlobCanvas({
     const particleCount = particleCountForViewport(window.innerWidth, window.innerHeight);
     const particles = createFibonacciSphere(particleCount);
     const profile = stateProfile(aiState, amplitude);
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const motionFactor = reduceMotion ? 0.25 : 1;
+    const motionReduced = reduceMotion || systemReduceMotion;
+    const motionFactor = motionReduced ? 0.25 : 1;
     const pointScale = presentation === 'compact' ? 0.9 : presentationScale;
     const startedAt = performance.now();
 
@@ -195,7 +212,7 @@ export default function BlobCanvas({
       }
 
       ctx.globalAlpha = 1;
-      if (!document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) animationRef.current = requestAnimationFrame(renderLoop);
+      if (!document.hidden && !motionReduced) animationRef.current = requestAnimationFrame(renderLoop);
     };
 
     const handleVisibility = () => {
@@ -214,7 +231,7 @@ export default function BlobCanvas({
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
       animationRef.current = null;
     };
-  }, [aiState, personality, amplitude, isFullHdViewport, presentation]);
+  }, [aiState, personality, amplitude, isFullHdViewport, presentation, reduceMotion, systemReduceMotion]);
 
   const displaySize = coreSize(isFullHdViewport);
   return (

@@ -388,6 +388,17 @@ def pushtotalk(action):
 
 
 @main.command()
+def companion():
+    """Launch the experimental mini window. Optional local token via ULTRON_LOCAL_TOKEN.
+
+    This is a prototype: text only, no approvals are granted here, and it talks
+    to the existing loopback backend.
+    """
+    click.echo("Starting the experimental Ultron mini… (text only, no approvals granted here)")
+    runpy.run_module("desktop.companion", run_name="__main__")
+
+
+@main.command()
 def acceptance():
     """Print the honest owner checklist: what only the REAL machine can verify."""
     click.echo(click.style("=== OWNER ACCEPTANCE CHECKLIST (real Arch + XFCE machine) ===", fg="cyan", bold=True))

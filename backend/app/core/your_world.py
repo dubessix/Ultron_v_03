@@ -16,6 +16,8 @@ import datetime
 import re
 from typing import Any, Optional
 
+from backend.app.tools._realsearch import real_web_search
+
 _COMMAND_WRAPPER = re.compile(
     r"^(?:please\s+)?(?:remember(?:\s+that)?|note\s+down|note|make\s+a\s+note(?:\s+that)?)\s+",
     re.IGNORECASE,
@@ -145,3 +147,136 @@ def build_picks(now: Optional[datetime.datetime] = None, project_id: str = "pers
                 "note": None}
     return {"picks": [], "mode": "local", "generated_at": now.isoformat(),
             "note": "Nothing to pick from yet — talk to me and I will have things to bring up."}
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: optional web picks and a bounded, off-by-default awareness note.
+# Web picks need the internet and are opt-in; they never run automatically.
+# "Awareness" here is a local, time/task-based note only. It does NOT capture
+# the screen, window titles, camera or microphone.
+# ---------------------------------------------------------------------------
+
+_SETTINGS_KEY = "your_world_settings.v1"
+_DEFAULT_SETTINGS = {"web_picks": False, "awareness": False}
+
+
+def get_your_world_settings() -> dict:
+    from backend.app.memory.persistent_memory import PersistentMemory
+
+    data = dict(_DEFAULT_SETTINGS)
+    try:
+        raw = PersistentMemory().get(_SETTINGS_KEY)
+        if raw:
+            import json
+
+            stored = json.loads(raw)
+            if isinstance(stored, dict):
+                for key in _DEFAULT_SETTINGS:
+                    if isinstance(stored.get(key), bool):
+                        data[key] = stored[key]
+    except Exception:
+        pass
+    return data
+
+
+def set_your_world_settings(patch: dict) -> dict:
+    import json
+
+    from backend.app.memory.persistent_memory import PersistentMemory
+
+    if not isinstance(patch, dict):
+        raise ValueError("settings must be an object.")
+    unknown = set(patch) - set(_DEFAULT_SETTINGS)
+    if unknown:
+        raise ValueError("Unsupported setting: " + ", ".join(sorted(unknown)))
+    for key, value in patch.items():
+        if not isinstance(value, bool):
+            raise ValueError(f"{key} must be true or false.")
+    data = get_your_world_settings()
+    data.update(patch)
+    PersistentMemory().set(_SETTINGS_KEY, json.dumps(data, sort_keys=True))
+    return data
+
+
+def _interests(conn, project_id: str = "personal", limit: int = 2) -> list[str]:
+    """Bounded topics from real local data; never raw messages."""
+    found: list[str] = []
+    try:
+        rows = conn.execute(
+            "SELECT title FROM project_tasks WHERE status != 'done' AND title IS NOT NULL LIMIT 20"
+        ).fetchall()
+        for row in rows:
+            title = _clean(row["title"], 60)
+            if title:
+                found.append(title)
+            if len(found) >= limit:
+                return found
+    except Exception:
+        pass
+    try:
+        rows = conn.execute(
+            "SELECT title FROM calendar_events WHERE title IS NOT NULL LIMIT 20"
+        ).fetchall()
+        for row in rows:
+            title = _clean(row["title"], 60)
+            if title and title not in found:
+                found.append(title)
+            if len(found) >= limit:
+                break
+    except Exception:
+        pass
+    return found[:limit]
+
+
+async def build_web_picks(project_id: str = "personal", now=None) -> dict:
+    """Opt-in: real web results for local interests. Returns sources, never invents."""
+    from backend.app.database.db import get_db_connection
+
+    now = now or datetime.datetime.now().astimezone()
+    settings = get_your_world_settings()
+    if not settings["web_picks"]:
+        return {"picks": [], "mode": "disabled", "generated_at": now.isoformat(),
+                "note": "Web picks are off. Turn them on in Settings to fetch real results from the open web."}
+    interests: list[str] = []
+    with get_db_connection() as conn:
+        interests = _interests(conn, project_id)
+    if not interests:
+        return {"picks": [], "mode": "web", "generated_at": now.isoformat(),
+                "note": "No local interest to search from yet — add a task or event."}
+    picks: list[dict] = []
+    for interest in interests:
+        results = await real_web_search(interest, limit=2)
+        for item in results[:2]:
+            title = _clean(item.get("title"), 70)
+            snippet = _clean(item.get("snippet"), 140)
+            url = str(item.get("url") or "")[:300]
+            if not title or not url:
+                continue
+            picks.append({"label": interest, "line": snippet or title, "topic": title,
+                          "source": "web", "url": url})
+        if len(picks) >= 3:
+            break
+    return {"picks": picks[:3], "mode": "web", "generated_at": now.isoformat(),
+            "note": None if picks else "The web search returned nothing for these interests."}
+
+
+def awareness_note(now=None, project_id: str = "personal") -> dict:
+    """A bounded local note. Off unless enabled; never captures screen/audio."""
+    now = now or datetime.datetime.now().astimezone()
+    settings = get_your_world_settings()
+    if not settings["awareness"]:
+        return {"enabled": False, "note": None,
+                "message": "Awareness is off. It stays off until you enable it; nothing is captured either way."}
+    from backend.app.database.db import get_db_connection
+
+    open_tasks = 0
+    try:
+        with get_db_connection() as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM project_tasks WHERE status != 'done'").fetchone()
+            open_tasks = int(row["n"] or 0)
+    except Exception:
+        pass
+    hour = now.hour
+    part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+    note = f"Good {part}. {open_tasks} open task{'s' if open_tasks != 1 else ''} on your plate."
+    return {"enabled": True, "note": note, "message": "Local time and task count only; no screen, window or audio capture."}

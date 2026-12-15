@@ -27,8 +27,8 @@ def at(hour: int, minute: int = 0, days: int = 0, base: dt.datetime | None = Non
     return anchor.replace(hour=hour, minute=minute, second=0, microsecond=0) + dt.timedelta(days=days)
 
 
-def _summary(hours_ago: float, focus=None, intent: str = "Conversation") -> dict:
-    stamp = (dt.datetime.now().astimezone() - dt.timedelta(hours=hours_ago)).isoformat()
+def _summary(hours_ago: float, focus=None, intent: str = "Conversation", base: dt.datetime | None = None) -> dict:
+    stamp = ((base or dt.datetime.now().astimezone()) - dt.timedelta(hours=hours_ago)).isoformat()
     return {"last_activity_at": stamp,
             "recent_focus": focus or [],
             "latest": {"timestamp": stamp, "intent": intent, "user": ""}}
@@ -84,16 +84,16 @@ class TestBriefingContinuity(unittest.TestCase):
 
     def test_continuity_from_real_focus(self):
         phrase = self.tool._continuity_phrase(
-            _summary(20, focus=[{"user": "React notes revision"}]), self.now)
+            _summary(20, focus=[{"user": "React notes revision"}], base=self.now), self.now)
         self.assertTrue(phrase.startswith("Picking up from last time"))
         self.assertIn("React notes revision", phrase)
 
     def test_stale_silence(self):
-        self.assertEqual(self.tool._continuity_phrase(_summary(80), self.now), "")
+        self.assertEqual(self.tool._continuity_phrase(_summary(80, base=self.now), self.now), "")
 
     def test_command_wrapper_stripped(self):
         phrase = self.tool._continuity_phrase(
-            _summary(10, focus=[{"user": "Remember that my exam is on Friday"}]), self.now)
+            _summary(10, focus=[{"user": "Remember that my exam is on Friday"}], base=self.now), self.now)
         self.assertIn("my exam is on Friday", phrase)
         self.assertNotIn("Remember that", phrase)
 
@@ -101,7 +101,7 @@ class TestBriefingContinuity(unittest.TestCase):
         speech, _text = self.tool._compose(
             self.now, "Good morning, Sir.", {}, {},  # weather, news unavailable
             {"events": [], "reminders": [], "tasks": [], "goals": [],
-             "summary": _summary(20, focus=[{"user": "the Flask API"}])},
+             "summary": _summary(20, focus=[{"user": "the Flask API"}], base=self.now)},
             (False, False, False, False),
         )
         sentences = [s for s in speech.split(". ") if s]

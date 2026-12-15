@@ -26,6 +26,10 @@ class TestLines(unittest.TestCase):
         self.assertEqual(live_progress.line_for("terminal_run", {"command": "npm install"}), "Running npm install")
         self.assertEqual(live_progress.line_for("close_tab", {"which": "youtube"}), "Closing the youtube tab")
         self.assertEqual(live_progress.line_for("close_tab", {}), "Closing the tab")
+        self.assertEqual(live_progress.line_for("routine", {"action": "preview", "name": "coding"}),
+                         "Previewing the routine")
+        self.assertEqual(live_progress.line_for("routine", {"action": "list"}), "Checking your routines")
+        self.assertEqual(live_progress.line_for("routine", {"action": "run", "name": "coding"}), "Starting coding")
         self.assertIn("with some new tool", live_progress.line_for("some_new_tool", {}))
 
     def test_voice_never_gets_symbols(self):
@@ -61,7 +65,7 @@ class TestTiming(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.manager.events), 1)
         channel, event = self.manager.events[0]
         self.assertEqual(channel, "events")
-        self.assertEqual(event, {"type": "ultron_progress", "text": "Opening chrome", "speak": False,
+        self.assertEqual(event, {"type": "ultron_progress", "text": "Processing an app request", "speak": False,
                                  "tool": "apps", "session_id": "s1"})
 
     async def test_slow_step_speaks_once(self):
@@ -69,15 +73,15 @@ class TestTiming(unittest.IsolatedAsyncioTestCase):
             step = await live_progress.Step("terminal_run", {"command": "npm install"}, "s1").start()
             await asyncio.sleep(0.3)
             step.done()
-        self.assertEqual([e["text"] for e in self.spoken()], ["Running npm install"])
+        self.assertEqual([e["text"] for e in self.spoken()], ["Processing a command request"])
 
-    async def test_brains_own_words_are_used(self):
-        with patch.object(live_progress, "PREAMBLE_SECONDS", 0.05):
+    async def test_private_model_preamble_is_not_broadcast(self):
+        with patch.object(live_progress, "SLOW_SECONDS", 0.05):
             step = await live_progress.Step("find_files", {"pattern": "x"}, "s1", "Let me look for it, Sir.").start()
             await asyncio.sleep(0.2)
             step.done()
-        self.assertEqual(self.manager.events[0][1]["text"], "Let me look for it, Sir.")
-        self.assertEqual([e["text"] for e in self.spoken()], ["Let me look for it, Sir."])
+        self.assertEqual(self.manager.events[0][1]["text"], "Processing a file search")
+        self.assertEqual([e["text"] for e in self.spoken()], ["Processing a file search"])
 
     async def test_no_screen_connected_is_fine(self):
         live_progress.set_manager(None)
@@ -113,7 +117,7 @@ class TestAgentLoopTalks(unittest.IsolatedAsyncioTestCase):
             project_root=None, coding_turn=False, provider_for_turn="groq")
         self.assertEqual(out["content"], "Chrome is open, Sir.")
         texts = [e["text"] for _c, e in manager.events if e["type"] == "ultron_progress"]
-        self.assertEqual(texts, ["Opening chrome"])
+        self.assertEqual(texts, ["Processing an app request"])
         self.assertEqual(manager.events[0][1]["session_id"], "s9")
 
 
@@ -151,14 +155,14 @@ class TestBrainTalksWhileWorking(unittest.IsolatedAsyncioTestCase):
             out = await o._run_native_agent_loop(
                 first, system_prompt="s", user_prompt="open chrome", tools=[], session_id="s1",
                 project_id="personal", project_root=None, coding_turn=False, provider_for_turn="groq")
-        return out, [e for _c, e in manager.events]
+        return out, [e for _c, e in manager.events if e.get("type") == "ultron_progress"]
 
     async def test_brains_own_line_is_shown_then_spoken_while_the_tool_runs(self):
         first = {"content": "Opening Chrome, Sir.",
                  "tool_calls": [{"id": "c1", "name": "apps", "arguments": {"action": "open", "name": "chrome"}}]}
         out, events = await self.run_loop(first, tool_seconds=0.2)
         self.assertEqual([(e["text"], e["speak"]) for e in events],
-                         [("Opening Chrome, Sir.", False), ("Opening Chrome, Sir.", True)])
+                         [("Processing an app request", False), ("Processing an app request", True)])
         self.assertEqual(out["content"], "Chrome is open, Sir.", "the final answer is separate")
 
     async def test_quick_tool_shows_the_line_but_does_not_talk_over_the_answer(self):
@@ -171,7 +175,7 @@ class TestBrainTalksWhileWorking(unittest.IsolatedAsyncioTestCase):
         first = {"content": "Running `ls /home`",
                  "tool_calls": [{"id": "c1", "name": "terminal_run", "arguments": {"command": "ls"}}]}
         _out, events = await self.run_loop(first, tool_seconds=0.2)
-        self.assertEqual(events[0]["text"], "Running ls")
+        self.assertEqual(events[0]["text"], "Processing a command request")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import unicodedata
 from typing import ClassVar, Iterable, List, TYPE_CHECKING
 
 from backend.app.tools.tool_base import BaseTool
@@ -61,7 +61,7 @@ class ToolContextBuilder:
         "open_calculator": ("calculator", "calculate", "do the math"),
         "open_chrome": ("open chrome", "launch chrome", "start browser"),
         "open_vscode": ("open vscode", "visual studio code", "launch editor", "open ide"),
-        "weather_tool": ("weather", "forecast", "temperature", "rain", "climate"),
+        "weather_tool": ("weather", "forecast", "temperature", "rain", "climate", "mausam", "मौसम"),
         "tavily_research": ("research", "deep research", "web research", "source summary"),
         "git_status": ("git status", "working tree", "uncommitted", "current branch"),
         "git_clone": ("git clone", "clone repo", "clone repository"),
@@ -103,7 +103,7 @@ class ToolContextBuilder:
             "read the news", "headlines",
         ),
         "video_search": ("video search", "youtube search", "find tutorial", "find video"),
-        "play_music": ("play music", "play local song", "play audio file"),
+        "play_music": ("play music", "play local song", "play audio file", "gaana bajao", "gana bajao", "गाना बजाओ"),
         "pause_music": ("pause music", "pause", "pause video", "pause youtube", "pause it", "stop the song"),
         "resume_music": ("resume music", "resume", "play again", "continue playing", "unpause"),
         "next_track": ("next track", "next song", "skip song", "skip this", "next video"),
@@ -126,7 +126,7 @@ class ToolContextBuilder:
         "spotify_current_track": ("spotify current track", "what is playing on spotify"),
         "optimize_code": ("optimize code", "optimise code", "refactor code", "code quality"),
         "semantic_code_graph": ("semantic graph", "code graph", "callers", "dependencies", "ast graph"),
-        "manage_reminder": ("reminder", "alarm", "remind me", "snooze reminder"),
+        "manage_reminder": ("reminder", "alarm", "remind me", "snooze reminder", "yaad dila", "याद दिला"),
         "apps": ("open app", "launch", "open whatsapp", "close app", "kill", "slowing", "slow pc", "running apps", "task manager", "kholo", "band karo"),
         "pc_control": ("lock", "sleep", "shutdown", "shut down", "restart", "reboot", "brightness", "mute", "battery", "wifi", "wi-fi"),
         "file_actions": ("open file", "show in folder", "biggest files", "large files", "recent files", "last week", "space"),
@@ -142,7 +142,8 @@ class ToolContextBuilder:
                             "study plan", "day plan", "the plan", "block", "ten more minutes", "deadline"),
         "security_scan": ("security scan", "secret scan", "dependency audit", "vulnerability scan"),
         "daily_briefing": ("daily briefing", "morning briefing", "today summary"),
-        "manage_memory": ("remember", "forget memory", "correct memory", "memory export", "recall memory"),
+        "manage_memory": ("remember", "forget memory", "correct memory", "memory export", "recall memory",
+                          "yaad rakhna", "yaad rakho", "याद रखना", "याद रखो"),
         "search_inside_documents": (
             "search inside file",
             "search documents",
@@ -178,7 +179,9 @@ class ToolContextBuilder:
 
     @staticmethod
     def _normalize(value: str) -> str:
-        return " ".join(re.findall(r"[a-z0-9]+", str(value or "").lower()))
+        # Keep Unicode combining marks: Hindi words commonly contain vowel signs.
+        text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+        return " ".join("".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in text).split())
 
     @classmethod
     def _contains_phrase(cls, normalized_prompt: str, phrase: str) -> bool:

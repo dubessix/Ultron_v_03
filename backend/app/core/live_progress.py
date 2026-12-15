@@ -1,20 +1,15 @@
-"""Ultron talks while he works (V2 Step C7), like IRIS / Stonic.
+"""Session-tagged live tool progress, with bounded privacy-safe labels.
 
-Every tool step is shown at once on the screen as one short line ("Opening
-Downloads"). It is spoken only when it matters:
-  * the brain wrote its own short line with the tool call -> spoken if the step
-    is still going after PREAMBLE_SECONDS, or
-  * the step is still running after SLOW_SECONDS (so long jobs are never silent).
-Quick jobs and "ask first" steps stay quiet until the one answer: no chatter,
-no delay, never "Closing Chrome" before "Should I close Chrome?".
-Lines are built from the tool and its arguments: zero extra tokens, no extra
-AI call. Plain words only (the voice never reads symbols). Never raises.
+Fast steps are shown only; slow steps may be spoken once. Shared broadcasts
+never include raw tool arguments or model-written preambles. Delivery is
+best-effort, not an audit log or proof of task completion.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+import time
 from typing import Any, Optional
 
 SLOW_SECONDS = 2.5
@@ -29,12 +24,32 @@ def set_manager(manager: Any) -> None:
 
 
 async def publish(event: dict) -> None:
+    if event.get("type") == "ultron_action_event":
+        event = {**event, "schema_version": 1, "timestamp": time.time()}
+        # Persistence is best effort and must never break or retry an action.
+        try:
+            from backend.app.core.action_history import record
+            await asyncio.to_thread(record, event)
+        except Exception:
+            pass
     if _manager is None:
         return
     try:
         await _manager.broadcast("events", event)
     except Exception:
         pass
+
+
+async def publish_claimed_action(action: Any, state: str, sequence: int) -> None:
+    """Emit only metadata from an atomically claimed, previously bound approval."""
+    if not isinstance(action, dict):
+        return
+    action_id = action.get("action_event_id")
+    session_id, tool = action.get("session_id"), action.get("tool_id")
+    if not all(isinstance(value, str) and value for value in (action_id, session_id, tool)):
+        return
+    await publish({"type": "ultron_action_event", "action_id": action_id,
+                   "session_id": session_id, "tool": tool, "state": state, "sequence": sequence})
 
 
 def _plain(value: Any, limit: int = 40) -> str:
@@ -91,7 +106,8 @@ def line_for(tool_id: str, args: Optional[dict] = None) -> str:
         "manage_task": "Updating your tasks", "manage_calendar": "Checking your calendar",
         "pc_control": f"Setting {action}" if action else "Adjusting your PC",
         "screenshot": "Taking a screenshot",
-        "routine": f"Starting {_plain(a.get('name')) or 'the routine'}" if action != "list" else "Checking your routines",
+        "routine": {"list": "Checking your routines", "preview": "Previewing the routine"}.get(
+            action, f"Starting {_plain(a.get('name')) or 'the routine'}"),
         "create_folder": f"Creating {_plain(a.get('folderpath')) or 'the folder'}",
     }
     return lines.get(tool_id) or f"Working on it with {tool_id.replace('_', ' ')}"
@@ -106,11 +122,24 @@ def spoken_preamble(content: Any) -> Optional[str]:
 
 
 class Step:
-    """One live step: shown now, spoken now (preamble) or when slow."""
+    """One generic request status, shown now and spoken only when slow."""
 
     def __init__(self, tool_id: str, args: Optional[dict], session_id: str, preamble: Optional[str] = None):
-        self.text = line_for(tool_id, args)
-        self.tool_id, self.session_id, self.preamble = tool_id, session_id, preamble
+        # Broadcast listeners are not authenticated. Never put prompts, tool
+        # arguments or model-written preambles into the shared progress stream.
+        # The tool registry may still be checking or requesting approval.
+        # Avoid implying that an action has already happened.
+        self.text = {
+            "apps": "Processing an app request",
+            "terminal_run": "Processing a command request",
+            "find_files": "Processing a file search",
+            "file_read": "Processing a file read request",
+            "file_write": "Processing a file change request",
+            "google_search": "Processing a web search",
+            "routine": "Processing a routine request",
+        }.get(tool_id, "Processing a tool request")
+        self.tool_id, self.session_id = tool_id, session_id
+        self.preamble = None
         self._timer: Optional[asyncio.Task] = None
 
     async def start(self) -> "Step":
@@ -132,3 +161,25 @@ class Step:
     def _event(self, text: str, speak: bool) -> dict:
         return {"type": "ultron_progress", "text": text, "speak": speak,
                 "tool": self.tool_id, "session_id": self.session_id}
+
+
+def result_state(result: Any) -> str:
+    """Classify only the tool call's reported outcome; never infer job completion."""
+    if not isinstance(result, dict):
+        return "unknown"
+    status = str(result.get("status") or "").upper()
+    if status == "PENDING_CONFIRMATION":
+        return "awaiting_approval"
+    data = result.get("data")
+    if status in {"CANCELLED", "CANCELED"} or (isinstance(data, dict) and data.get("cancelled") is True):
+        return "cancelled"
+    error = str(result.get("error") or "").casefold()
+    if status in {"UNKNOWN_OUTCOME", "ALREADY_DONE", "TIMEOUT", "TIMED_OUT", "DEADLINE_EXCEEDED"}:
+        return "unknown"
+    if any(marker in error for marker in ("timeouterror", "timeout", "timed out", "deadline exceeded", "executioncrash:")):
+        return "unknown"
+    if result.get("success") is True:
+        return "reported_success"
+    if result.get("success") is False:
+        return "failed"
+    return "unknown"

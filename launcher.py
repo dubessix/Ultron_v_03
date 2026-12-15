@@ -876,6 +876,17 @@ class ServiceLauncher:
                 f"CONNECTED  {self.host}:{self.frontend_port}",
                 "32",
             )
+            # Phase 5: when token protection is on, show the pairing token once
+            # on the console (never in the persistent log file).
+            try:
+                from backend.app.security.local_auth import auth_required, ensure_token
+
+                if auth_required():
+                    print("\n[ULTRON LOCAL TOKEN] paste this into the dashboard pairing screen:\n")
+                    print(f"  {ensure_token()}\n")
+            except Exception as exc:
+                self.log("Launcher", f"Local token unavailable: {exc}", "33")
+
             key_slots = self.configured_ai_key_slots()
             if key_slots:
                 self.progress(5, "AI Core", f"CONFIGURED  {key_slots} key slot(s)", "36")

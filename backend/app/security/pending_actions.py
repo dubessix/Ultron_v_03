@@ -29,7 +29,7 @@ def _safe_summary(arguments: Dict[str, Any]) -> dict:
     summary = {"argument_names": sorted((arguments or {}).keys())}
     for key in (
         "filepath", "folderpath", "source_path", "destination_path", "save_path",
-        "directory", "cwd", "command", "action", "task_id", "project_name", "url", "repo_name", "backup_path",
+        "directory", "cwd", "command", "action", "task_id", "project_name", "url", "repo_name", "backup_path", "image_path", "question", "image_sha256",
     ):
         if key in arguments:
             value = str(arguments[key])
@@ -148,6 +148,37 @@ class PendingActionRegistry:
             "summary": _safe_summary(arguments),
             "expires_in_seconds": self._ttl,
         }
+
+    def bind_action_event(
+        self, token: Optional[str], session_id: Optional[str], tool_id: str, action_id: str,
+    ) -> bool:
+        """Associate pending approval with one native-call event, without changing permission.
+
+        Best effort: a missing association only suppresses later timeline events.
+        The token, arguments and resume context are never sent to the timeline.
+        """
+        try:
+            normalized = str(uuid.UUID(action_id))
+        except (ValueError, TypeError, AttributeError):
+            return False
+        if not token or not session_id:
+            return False
+        with self._lock:
+            self._prune_locked()
+            item = self._items.get(token)
+            if not item or item.get("session_id") != session_id or item.get("tool_id") != tool_id:
+                return False
+            if item.get("action_event_id") not in (None, normalized):
+                return False
+            previous = item.get("action_event_id")
+            item["action_event_id"] = normalized
+            if not self._save_locked():
+                if previous is None:
+                    item.pop("action_event_id", None)
+                else:
+                    item["action_event_id"] = previous
+                return False
+            return True
 
     def validate(
         self,

@@ -88,6 +88,10 @@ zora:
 security:
   confirm_level_2: true
   confirm_level_3: true
+  # Phase 5: require a local bearer token for the REST API and WebSockets.
+  # Default false = trusted single-user loopback (current behaviour). Set true
+  # on a shared machine; the launcher prints the one-time pairing token.
+  require_auth: false
   # JARVIS FULL ACCESS (owner request): Ultron may work in ANY folder on this PC
   # (Desktop, Documents, Downloads, every drive) and auto-finds folders by name.
   # Still always blocked: OS system folders (blocked_directories + built-ins)

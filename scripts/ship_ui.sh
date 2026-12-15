@@ -16,23 +16,25 @@ echo "=== [3/5] frontend build ==="
 
 echo "=== [4/5] prebuilt regen ==="
 .venv/bin/python - <<'PYEOF'
-import json, pathlib, shutil, sys
+import hashlib, json, pathlib, shutil, sys
 sys.path.insert(0, ".")
 from launcher import ServiceLauncher
 dist, pre = pathlib.Path("frontend/dist"), pathlib.Path("frontend/prebuilt")
 for item in pre.iterdir():
     (shutil.rmtree(item) if item.is_dir() else item.unlink())
-files = []
+# The launcher verifies prebuilt assets as {relative_path: sha256}; a plain list
+# of names makes _prepare_from_prebuilt raise and fall back to a Node build.
+files = {}
 for src in dist.rglob("*"):
     if src.is_file():
         rel = src.relative_to(dist)
         (pre / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, pre / rel)
         if rel.name != "build-meta.json":
-            files.append(rel.as_posix())
+            files[rel.as_posix()] = hashlib.sha256((pre / rel).read_bytes()).hexdigest()
 digest = ServiceLauncher._frontend_digest(pathlib.Path("frontend"))
 (pre / "build-meta.json").write_text(json.dumps(
-    {"api_url": "http://127.0.0.1:8000", "source_digest": digest, "files": sorted(files)}, indent=1))
+    {"api_url": "http://127.0.0.1:8000", "source_digest": digest, "files": files}, indent=1))
 print(f"prebuilt: {len(files)} files, digest {digest[:12]}")
 PYEOF
 

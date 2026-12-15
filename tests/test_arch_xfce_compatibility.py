@@ -199,7 +199,9 @@ def test_both_original_voice_settings_and_provider_arguments_are_preserved(perso
     assert {key: calls[0][key] for key in expected} == expected
 
 
-def test_ultron_keeps_english_as_default():
+def test_ultron_respects_reply_language_preference():
+    from backend.app.core.conversation_preferences import ultron_language_instruction
+
     prompt = (ROOT / "backend/app/personalities/ultron.md").read_text()
-    assert "Reply and speak in English by default" in prompt
-    assert "Match his language:" not in prompt
+    assert "owner's Ultron reply-language setting" in prompt
+    assert "ULTRON_REPLY_LANGUAGE" in ultron_language_instruction()

@@ -353,6 +353,34 @@ class ToolRegistry:
                 "metadata": {"execution_time_ms": 0, "tool_name": tool.name},
             }
 
+        if tool_id == "screenshot":
+            # Capture and cloud inspection must be separately requested. A prompt
+            # that bundles them must not silently capture and upload the screen.
+            if args_payload.get("question") and not args_payload.get("image_path"):
+                return {"success": False, "data": {}, "status": "CONSENT_REQUIRED",
+                        "error": "Capture the screenshot first, review it, then request analysis of the saved image. Image analysis sends it to Gemini."}
+            if args_payload.get("image_path"):
+                # Bind the exact bytes to the approval; the tool checks them again
+                # immediately before passing the same byte buffer to the provider.
+                from pathlib import Path
+                from backend.app.tools.pc_tools import read_bounded_image
+
+                try:
+                    image = await asyncio.to_thread(read_bounded_image, Path(args_payload["image_path"]).expanduser())
+                    actual_digest = hashlib.sha256(image).hexdigest()
+                except (OSError, ValueError) as exc:
+                    return {"success": False, "data": {}, "error": f"Image unavailable for review: {exc}"}
+                supplied_digest = args_payload.get("image_sha256") or ""
+                if _confirmation_prevalidated and supplied_digest != actual_digest:
+                    return {"success": False, "data": {}, "error": "The image changed after approval; no image was sent."}
+                # On the first request (or direct exact-token confirmation),
+                # ignore a caller-supplied hash and derive it from actual bytes.
+                if not _confirmation_prevalidated:
+                    args_payload["image_sha256"] = actual_digest
+            # Enforce a fresh exact approval for capture and for image transfer,
+            # regardless of broad access settings, trust rules or owner_approved.
+            require_confirmation = True
+
         # 2. Exact one-time confirmation for every Level 2/3 action. A raw
         # has_confirmed=True boolean is never authorization by itself.
         requires_confirmation = bool(require_confirmation) or (
@@ -501,6 +529,15 @@ class ToolRegistry:
         claimed = get_pending_action_registry().claim(confirmation_token, session_id, cancel=True)
         return bool(claimed.get("valid"))
 
+    async def discard_pending_action_with_event(self, confirmation_token: str, session_id: Optional[str]) -> bool:
+        """Cancel an exact pending action and publish only a verified cancellation."""
+        claimed = get_pending_action_registry().claim(confirmation_token, session_id, cancel=True)
+        if not claimed.get("valid"):
+            return False
+        from backend.app.core import live_progress
+        await live_progress.publish_claimed_action(claimed.get("action"), "cancelled", 3)
+        return True
+
     async def execute_pending_action(
         self,
         confirmation_token: str,
@@ -531,14 +568,21 @@ class ToolRegistry:
                 "reason": claimed["reason"],
             }
         action = claimed["action"]
-        result = await self.execute_tool(
-            tool_id=action["tool_id"],
-            args=action["arguments"],
-            session_id=session_id,
-            timeout=timeout,
-            max_retries=0,
-            _confirmation_prevalidated=True,
-        )
+        from backend.app.core import live_progress
+        await live_progress.publish_claimed_action(action, "running", 3)
+        try:
+            result = await self.execute_tool(
+                tool_id=action["tool_id"],
+                args=action["arguments"],
+                session_id=session_id,
+                timeout=timeout,
+                max_retries=0,
+                _confirmation_prevalidated=True,
+            )
+        except BaseException:
+            await live_progress.publish_claimed_action(action, "unknown", 4)
+            raise
+        await live_progress.publish_claimed_action(action, live_progress.result_state(result), 4)
         if result.get("success"):
             # Tony mode: count the owner's approval; after a few, offer "always allow?"
             from backend.app.core import trust_rules

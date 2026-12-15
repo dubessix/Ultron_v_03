@@ -100,6 +100,7 @@ describe('Voice Option A — truthful owner-facing states', () => {
     openVoiceSession();
 
     expect(screen.getByTestId('voice-status').textContent).toContain('Wake phrase heard — speak your command');
+    expect(screen.getByTestId('voice-phase').textContent).toBe('COMMAND CAPTURE');
     expect(screen.getByTestId('voice-heard-text').textContent).toContain('show my important memories');
   });
 
@@ -120,6 +121,7 @@ describe('Voice Option A — truthful owner-facing states', () => {
     openVoiceSession();
 
     expect(screen.getByTestId('voice-status').textContent).toContain('Voice reconnecting');
+    expect(screen.queryByTestId('voice-phase')).toBeNull();
     expect(screen.queryByText('Listening for wake word...')).toBeNull();
   });
 

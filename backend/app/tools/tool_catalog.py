@@ -54,7 +54,7 @@ TOOL_MENU: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("pc_control", "action=lock|sleep|restart|shutdown|cancel_shutdown|volume|mute|unmute|brightness|status, ?level"),
             ("file_actions", "action=open|reveal|biggest|recent, ?path, ?ext, ?days: open a FILE/video"),
             ("clipboard", "action=read|write|save, ?text"),
-            ("screenshot", "?question, ?image_path: save the screen; question = look and answer"),
+            ("screenshot", "capture requires approval; separately review an image, then approve transfer to Gemini using image_path + question"),
             ("notify", "message, ?title: desktop pop-up"),
             ("routine", "name ('coding mode'), ?action=list: saved steps"),
             ("jarvis_actions", "action=log|undo|undo_list|trusted|revoke, ?day, ?id"),

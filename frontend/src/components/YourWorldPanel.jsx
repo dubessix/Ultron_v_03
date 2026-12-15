@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import LeftPanel from './LeftPanel';
-import { executeTool } from '../api';
+import { api, executeTool } from '../api';
 
 /**
  * YourWorldPanel — the left column of the ref layout.
@@ -29,6 +29,47 @@ export default function YourWorldPanel({ systemMetrics, backendStatus, activePer
   const [world, setWorld] = useState(null); // { picks, note, generated_at }
   const [loadState, setLoadState] = useState('loading'); // loading | ready | offline
   const [glance, setGlance] = useState(null); // { open, next } — real task glance
+  const [webPicks, setWebPicks] = useState(false);
+  const [webBusy, setWebBusy] = useState(false);
+  const [webMessage, setWebMessage] = useState('');
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const result = await api('/api/settings/your_world');
+      setWebPicks(Boolean(result.settings?.web_picks));
+    } catch (_error) { /* leave off; the toggle will report the error */ }
+  }, []);
+
+  useEffect(() => { loadSettings(); }, [loadSettings]);
+
+  const setWebPicksEnabled = async (enabled) => {
+    setWebBusy(true);
+    setWebMessage('');
+    try {
+      const result = await api('/api/settings/your_world', { method: 'POST', body: JSON.stringify({ web_picks: enabled }) });
+      setWebPicks(Boolean(result.settings?.web_picks));
+      setWebMessage(enabled ? 'Web picks on. They still only run when you ask.' : 'Web picks off.');
+      if (result.settings?.web_picks) await refreshWeb();
+    } catch (error) {
+      setWebMessage(error.message || 'Could not change web picks.');
+    } finally {
+      setWebBusy(false);
+    }
+  };
+
+  const refreshWeb = useCallback(async () => {
+    setLoadState('loading');
+    try {
+      const result = await api('/api/your_world/refresh', { method: 'POST' });
+      if (!result?.success) throw new Error(result?.error || 'unavailable');
+      setWorld(result.data || { picks: [], note: null });
+      setLoadState('ready');
+    } catch (error) {
+      setWorld({ picks: [], note: null });
+      setLoadState('offline');
+      setWebMessage(error.message || 'Web picks failed. Local picks remain available.');
+    }
+  }, []);
 
   const loadWorld = useCallback(async () => {
     setLoadState('loading');
@@ -46,7 +87,8 @@ export default function YourWorldPanel({ systemMetrics, backendStatus, activePer
   const loadGlance = useCallback(async () => {
     try {
       const data = await executeTool('manage_task', { action: 'list' }, { sessionId: 'your_world_glance' });
-      const tasks = Array.isArray(data?.data?.tasks) ? data.data.tasks : [];
+      if (!data?.success || !Array.isArray(data?.data?.tasks)) throw new Error('Tasks unavailable');
+      const tasks = data.data.tasks;
       const open = tasks.filter((t) => (t.status || 'todo') !== 'done');
       const withDue = open
         .filter((t) => t.due_date)
@@ -102,7 +144,7 @@ export default function YourWorldPanel({ systemMetrics, backendStatus, activePer
             </div>
             <button
               type="button"
-              onClick={loadWorld}
+              onClick={() => (webPicks ? refreshWeb() : loadWorld())}
               aria-label="Refresh your world picks"
               title="Ask again for fresh picks"
               className="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] text-white/45 transition hover:border-white/20 hover:text-white/80"
@@ -111,6 +153,29 @@ export default function YourWorldPanel({ systemMetrics, backendStatus, activePer
             </button>
           </div>
           <p className="mt-0.5 text-[9px] text-white/40">Picked from your memories, found on your machine.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={webBusy}
+              onClick={() => setWebPicksEnabled(!webPicks)}
+              aria-pressed={webPicks}
+              className="rounded-md border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[8px] font-bold uppercase tracking-wider text-white/55 transition hover:text-white/85 disabled:opacity-40"
+            >
+              {webPicks ? 'Web picks: on' : 'Web picks: off'}
+            </button>
+            {webPicks && (
+              <button
+                type="button"
+                disabled={webBusy}
+                onClick={refreshWeb}
+                className="rounded-md border border-emerald-400/25 bg-emerald-500/10 px-2 py-1 text-[8px] font-bold uppercase tracking-wider text-emerald-200 disabled:opacity-40"
+              >
+                Search the open web
+              </button>
+            )}
+            <span className="text-[8px] text-white/30">needs the internet · never automatic</span>
+          </div>
+          {webMessage && <p role="status" className="mt-1 text-[8px] text-white/45">{webMessage}</p>}
 
           <div className="mt-3 space-y-2.5">
             {loadState === 'loading' && (

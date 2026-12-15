@@ -4,6 +4,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 if [ ! -x ".venv/bin/python" ]; then
+    if bash "$ROOT/scripts/is_arch_linux.sh"; then
+        echo "Arch Linux detected. Ubuntu/apt setup will not be run."
+        echo "Follow docs/ARCH_XFCE_GUIDE.md for reviewed Arch prerequisites and setup."
+        exit 1
+    fi
     echo "Ultron is not installed yet. Opening setup..."
     exec "$ROOT/SETUP_ULTRON_UBUNTU.sh"
 fi

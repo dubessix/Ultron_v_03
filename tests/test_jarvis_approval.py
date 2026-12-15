@@ -223,6 +223,36 @@ class TestConfirmFlow(ApiCase):
         self.assertIsNotNone(pending, result["content"])
         return result, pending
 
+    def test_native_approval_and_confirm_correlate_real_history(self):
+        from backend.app.core.action_history import history
+
+        (self.root / "lifecycle.txt").write_text("x", encoding="utf-8")
+        result, pending = self._ask_risky("rm lifecycle.txt")
+        session = result["session_id"]
+        before = history(session)
+        self.assertEqual(before[-1]["state"], "unknown")  # pending is uncertain on recovery
+        self.assertEqual(before[-1]["sequence"], 2)
+        action = before[-1]["action_id"]
+        confirmed = self.confirm(pending, session)
+        self.assertTrue(confirmed["success"], confirmed)
+        after = next(item for item in history(session) if item["action_id"] == action)
+        self.assertEqual((after["state"], after["sequence"]), ("reported_success", 4))
+        self.assertFalse((self.root / "lifecycle.txt").exists())
+
+    def test_native_denial_correlates_real_history(self):
+        from backend.app.core.action_history import history
+
+        (self.root / "keep-lifecycle.txt").write_text("x", encoding="utf-8")
+        result, pending = self._ask_risky("rm keep-lifecycle.txt")
+        session = result["session_id"]
+        action = history(session)[-1]["action_id"]
+        cancelled = self.client.post("/api/actions/cancel", json={
+            "confirmation_token": pending["confirmation_token"], "session_id": session}).json()
+        self.assertTrue(cancelled["data"]["cancelled"])
+        after = next(item for item in history(session) if item["action_id"] == action)
+        self.assertEqual((after["state"], after["sequence"]), ("cancelled", 3))
+        self.assertTrue((self.root / "keep-lifecycle.txt").exists())
+
     def test_question_is_human_and_done_is_remembered(self):
         (self.root / "junk.txt").write_text("x", encoding="utf-8")
         result, pending = self._ask_risky("rm junk.txt")
@@ -265,7 +295,7 @@ class TestConfirmFlow(ApiCase):
         self.assertEqual(again["reason"], "cancelled")
         self.script = lambda prompt, conv: _reply("noted")
         self.chat("next", result["session_id"])
-        self.assertIn("Cancelled, Sir. Nothing was changed.", self.brain_calls[-1]["system"])
+        self.assertIn("That pending action was cancelled before it started. Earlier steps may already have changed something.", self.brain_calls[-1]["system"])
 
     def test_widget_confirm_returns_the_real_output(self):
         first = self.client.post("/api/tools/execute", json={

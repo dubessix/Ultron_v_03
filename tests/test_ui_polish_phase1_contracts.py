@@ -109,7 +109,7 @@ class TestApprovedPersonalityThemeLock(unittest.TestCase):
         self.assertIn("activeTheme.coreOrbit", core)
         self.assertRegex(
             core,
-            r"\[aiState, personality, amplitude, isFullHdViewport, presentation\]",
+            r"\[aiState, personality, amplitude, isFullHdViewport, presentation, reduceMotion, systemReduceMotion\]",
         )
 
     def test_frontend_claims_personality_only_after_backend_persistence(self):

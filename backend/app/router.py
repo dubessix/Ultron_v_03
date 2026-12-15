@@ -5,10 +5,12 @@ Supports structured AI action metadata payloads and explicit backend tool execut
 """
 
 import asyncio
+import json
+import re
 from typing import List, Optional, Dict, Any, Literal
-from fastapi import APIRouter, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Query, status, UploadFile, File, Form, Request
+from fastapi.responses import StreamingResponse, Response
+from pydantic import BaseModel, Field, StrictBool
 
 from backend.app.database.db import DatabaseMaintenanceError, get_db_connection
 from backend.app.database.models import get_conversation_history
@@ -84,8 +86,20 @@ class ChatResponse(BaseModel):
         None, description="Welcome-back briefing when the owner returns after 2+ hours (V2 Step 8).",
     )
 
+class FlowchartRequest(BaseModel):
+    description: str = Field(..., min_length=1, max_length=1000)
+
+
 class VoiceLanguageRequest(BaseModel):
     language: str
+
+
+class ReplyLanguageRequest(BaseModel):
+    language: Literal["auto", "english", "hindi", "hinglish"]
+
+
+class ReplyStyleRequest(BaseModel):
+    style: Literal["natural", "concise", "detailed"]
 
 
 class VoicePreferenceRequest(BaseModel):
@@ -101,6 +115,10 @@ class ToolExecuteRequest(BaseModel):
     session_id: Optional[str] = Field(None, description="Session that owns the pending action.")
 
 
+class ActionHistoryRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class ConfirmActionRequest(BaseModel):
     confirmation_token: str = Field(..., min_length=16)
     session_id: Optional[str] = None
@@ -111,7 +129,31 @@ class CodingModeRequest(BaseModel):
 
 class PersonalityRequest(BaseModel):
     session_id: Optional[str] = None
-    personality: Literal["ultron", "zora"]
+    # Built-in Ultron/Zora plus any owner-created persona id (validated below).
+    personality: str = Field(..., min_length=1, max_length=64)
+
+
+class MemorySettingsRequest(BaseModel):
+    paused: Optional[StrictBool] = Field(None, description="Pause automatic memory learning.")
+    auto_learn: Optional[StrictBool] = Field(None, description="Learn automatically from meaningful turns.")
+    retention_days: Optional[int] = Field(None, ge=0, le=3650, description="Delete automatic memories older than this many days (0 = keep).")
+
+
+class PersonaRequest(BaseModel):
+    name: Optional[str] = Field(None, max_length=60)
+    voice: Optional[str] = Field(None, max_length=80)
+    personality_prompt: Optional[str] = Field(None, max_length=1200)
+    theme: Optional[str] = Field(None, max_length=40)
+
+
+class PairRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=200)
+
+
+class ProviderKeyRequest(BaseModel):
+    provider: str = Field(..., min_length=1, max_length=20)
+    key: Optional[str] = Field(None, max_length=400)
+    slot: int = Field(1, ge=1, le=4)
 
 
 class BackupRequest(BaseModel):
@@ -135,6 +177,58 @@ class ConversationHistoryItem(BaseModel):
     response_ms: int
 
 # --- Endpoint Handlers ---
+
+@api_router.get("/projects", status_code=status.HTTP_200_OK)
+async def available_projects() -> dict:
+    """Configured roots validated by the existing path guard; not authentication."""
+    from backend.app.security.path_guard import available_project_roots
+    return {"projects": await asyncio.to_thread(available_project_roots)}
+
+
+@api_router.post("/visual/flowchart")
+async def generate_flowchart_steps(request: FlowchartRequest) -> Dict[str, Any]:
+    """Propose bounded text steps only; never access project files or run tools.
+
+    The user-supplied description is sent to the configured LLM provider. This
+    existing HTTP API remains unauthenticated; the UI asks explicitly before a
+    request, but the endpoint itself cannot authenticate or enforce UI consent.
+    """
+    description = request.description.strip()
+    if not description:
+        raise HTTPException(status_code=422, detail="Describe the flowchart first.")
+    system = (
+        "Convert the user's description into a simple sequential flowchart. "
+        "Return only a JSON object with a steps array of 2 to 12 short strings, "
+        "each no more than 80 characters. This is a proposed diagram, not an "
+        "instruction to act. Do not claim to have inspected files or run commands."
+    )
+    try:
+        response = await asyncio.wait_for(
+            get_orchestrator().router.get_completions(system, description, temperature=0.2),
+            timeout=45,
+        )
+    except Exception:
+        raise HTTPException(status_code=503, detail="AI provider unavailable; your existing draft was not changed.") from None
+    if not isinstance(response, str) or response.startswith("[Offline]"):
+        raise HTTPException(status_code=503, detail="No AI provider available; your existing draft was not changed.")
+    raw = response.strip()
+    if len(raw) > 12000:
+        raise HTTPException(status_code=502, detail="AI returned an invalid diagram; your existing draft was not changed.")
+    # Accept a single JSON code fence but never execute code or interpret SVG.
+    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, flags=re.IGNORECASE)
+    if fenced:
+        raw = fenced.group(1)
+    try:
+        result = json.loads(raw)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=502, detail="AI returned an invalid diagram; your existing draft was not changed.") from None
+    steps = result.get("steps") if isinstance(result, dict) else None
+    if not isinstance(steps, list) or not 2 <= len(steps) <= 12:
+        raise HTTPException(status_code=502, detail="AI returned an invalid diagram; your existing draft was not changed.")
+    if any(not isinstance(step, str) or not step.strip() or len(step.strip()) > 80 or "\n" in step or "\r" in step for step in steps):
+        raise HTTPException(status_code=502, detail="AI returned invalid steps; your existing draft was not changed.")
+    return {"success": True, "steps": [step.strip() for step in steps]}
+
 
 @api_router.post("/chat", response_model=ChatResponse, status_code=status.HTTP_200_OK)
 async def post_chat_message(request: ChatRequest) -> ChatResponse:
@@ -214,6 +308,30 @@ async def save_voice_preference(request: VoicePreferenceRequest) -> dict:
     }
 
 
+@api_router.get("/settings/ultron-language", status_code=status.HTTP_200_OK)
+async def read_ultron_reply_language() -> dict:
+    from backend.app.core.conversation_preferences import CHOICES, get_reply_language
+    return {"language": get_reply_language(), "choices": list(CHOICES)}
+
+
+@api_router.post("/settings/ultron-language", status_code=status.HTTP_200_OK)
+async def save_ultron_reply_language(request: ReplyLanguageRequest) -> dict:
+    from backend.app.core.conversation_preferences import set_reply_language
+    return {"success": True, "language": set_reply_language(request.language)}
+
+
+@api_router.get("/settings/reply-style", status_code=status.HTTP_200_OK)
+async def read_reply_style() -> dict:
+    from backend.app.core.conversation_preferences import STYLE_CHOICES, get_reply_style
+    return {"style": get_reply_style(), "choices": list(STYLE_CHOICES)}
+
+
+@api_router.post("/settings/reply-style", status_code=status.HTTP_200_OK)
+async def save_reply_style(request: ReplyStyleRequest) -> dict:
+    from backend.app.core.conversation_preferences import set_reply_style
+    return {"success": True, "style": set_reply_style(request.style)}
+
+
 @api_router.get("/voice/language", status_code=status.HTTP_200_OK)
 async def read_voice_language() -> dict:
     """Cycle 3 (PH 3.1): the saved listening language for the browser recognizer."""
@@ -279,6 +397,16 @@ def _with_offer(message: str, result: dict) -> str:
     """Chat history text: the reply plus any "Always allow ...?" question, so the brain sees it."""
     question = (result.get("trust_offer") or {}).get("question")
     return f"{message} {question}".strip() if question else message
+
+
+@api_router.post("/actions/history", status_code=status.HTTP_200_OK)
+async def read_action_history(request: ActionHistoryRequest) -> dict:
+    """Last reported states for a session; this is not a complete audit trail."""
+    import asyncio
+    from backend.app.core.action_history import history
+
+    items = await asyncio.to_thread(history, request.session_id)
+    return {"success": True, "items": items, "retention_days": 7}
 
 
 @api_router.post("/actions/confirm", status_code=status.HTTP_200_OK)
@@ -392,9 +520,9 @@ async def cancel_pending_action(request: CancelActionRequest) -> Dict[str, Any]:
     """Owner said no (button or voice): the stored action is dropped for good."""
     from backend.app.services.chat_service import record_followup
 
-    dropped = ToolRegistry().discard_pending_action(request.confirmation_token, request.session_id)
+    dropped = await ToolRegistry().discard_pending_action_with_event(request.confirmation_token, request.session_id)
     if dropped:
-        record_followup(request.session_id, "no", "Cancelled, Sir. Nothing was changed.",
+        record_followup(request.session_id, "no", "That pending action was cancelled before it started. Earlier steps may already have changed something.",
                         orchestrator=get_orchestrator())
     return {"success": True, "data": {"cancelled": dropped}, "error": None}
 
@@ -664,7 +792,10 @@ async def set_session_personality(request: PersonalityRequest) -> dict:
     """Persist an explicit UI personality selection for the resolved session."""
     from backend.app.database.models import update_session_personality
     from backend.app.session.session_manager import SessionManager
+    from backend.app.personas.store import is_known_persona
 
+    if not is_known_persona(request.personality):
+        raise HTTPException(status_code=400, detail="Unknown persona.")
     try:
         session = SessionManager.get_or_create_session(request.session_id)
         with get_db_connection() as conn:
@@ -690,3 +821,314 @@ async def set_coding_mode(request: CodingModeRequest) -> dict:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to toggle coding mode: {str(e)}"
         ) from e
+
+
+# ==============================================================================
+# Phase 1-5: Memory hub, visual memories, personas, skills catalog, local auth
+# ==============================================================================
+
+
+@api_router.get("/settings/memory", status_code=status.HTTP_200_OK)
+async def read_memory_settings() -> dict:
+    """Owner controls for automatic learning, pause and retention."""
+    from backend.app.memory.memory_settings import get_memory_settings
+
+    return {"success": True, "settings": get_memory_settings()}
+
+
+@api_router.post("/settings/memory", status_code=status.HTTP_200_OK)
+async def save_memory_settings(request: MemorySettingsRequest) -> dict:
+    from backend.app.memory.memory_settings import set_memory_settings
+
+    patch = {key: value for key, value in request.model_dump().items() if value is not None}
+    if not patch:
+        raise HTTPException(status_code=400, detail="No memory setting was provided.")
+    try:
+        settings = set_memory_settings(patch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "settings": settings}
+
+
+@api_router.post("/settings/memory/prune", status_code=status.HTTP_200_OK)
+async def prune_memory(project_id: str = Query("personal", min_length=1, max_length=128)) -> dict:
+    """Apply the retention window now. Explicit/critical memories are kept."""
+    from backend.app.memory.memory_settings import get_memory_settings, prune_expired_memories
+
+    try:
+        deleted = prune_expired_memories(project_id)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Memory prune failed: {exc}") from exc
+    return {
+        "success": True,
+        "project_id": project_id,
+        "deleted": deleted,
+        "retention_days": get_memory_settings()["retention_days"],
+        "note": "Explicit owner facts and critical memories are never removed by retention.",
+    }
+
+
+@api_router.get("/memory/visual", status_code=status.HTTP_200_OK)
+async def list_visual_memories(project_id: str = Query("personal", min_length=1, max_length=128)) -> dict:
+    from backend.app.memory.visual_memories import list_visual_memories as list_items
+
+    return {"success": True, "project_id": project_id, "memories": list_items(project_id)}
+
+
+@api_router.post("/memory/visual", status_code=status.HTTP_200_OK)
+async def add_visual_memory(
+    file: UploadFile = File(...),
+    caption: str = Form("", max_length=500),
+    project_id: str = Form("personal", min_length=1, max_length=128),
+) -> dict:
+    from backend.app.memory.visual_memories import add_visual_memory as add_item
+
+    data = await file.read()
+    try:
+        record = add_item(project_id, caption, file.content_type or "", data, filename=file.filename or "memory")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not store visual memory: {exc}") from exc
+    return {"success": True, "memory": record}
+
+
+@api_router.get("/memory/visual/{item_id}/image", status_code=status.HTTP_200_OK)
+async def visual_memory_image(item_id: str, project_id: str = Query("personal", min_length=1, max_length=128)):
+    from backend.app.memory.visual_memories import read_image_bytes
+
+    result = read_image_bytes(item_id, project_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Image not found or its stored hash no longer matches.")
+    data, content_type, _sha = result
+    return Response(content=data, media_type=content_type, headers={"Cache-Control": "no-store"})
+
+
+@api_router.delete("/memory/visual/{item_id}", status_code=status.HTTP_200_OK)
+async def delete_visual_memory(item_id: str, project_id: str = Query("personal", min_length=1, max_length=128)) -> dict:
+    from backend.app.memory.visual_memories import delete_visual_memory as delete_item
+
+    if not delete_item(item_id, project_id):
+        raise HTTPException(status_code=404, detail="Visual memory not found in this project.")
+    return {"success": True, "deleted": item_id}
+
+
+@api_router.get("/personas", status_code=status.HTTP_200_OK)
+async def list_personas() -> dict:
+    from backend.app.personas.store import list_personas as list_all
+
+    return {"success": True, "personas": list_all()}
+
+
+@api_router.post("/personas", status_code=status.HTTP_200_OK)
+async def create_persona(request: PersonaRequest) -> dict:
+    from backend.app.personas.store import create_persona as create_item
+
+    if not request.name or not request.personality_prompt:
+        raise HTTPException(status_code=400, detail="Name and personality instruction are required.")
+    try:
+        persona = create_item(request.name, request.voice or "", request.personality_prompt, request.theme or "slate")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "persona": persona}
+
+
+@api_router.put("/personas/{persona_id}", status_code=status.HTTP_200_OK)
+async def update_persona(persona_id: str, request: PersonaRequest) -> dict:
+    from backend.app.personas.store import update_persona as update_item
+
+    patch = {key: value for key, value in request.model_dump().items() if value is not None}
+    if not patch:
+        raise HTTPException(status_code=400, detail="No persona field was provided.")
+    try:
+        persona = update_item(persona_id, patch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "persona": persona}
+
+
+@api_router.delete("/personas/{persona_id}", status_code=status.HTTP_200_OK)
+async def delete_persona(persona_id: str) -> dict:
+    from backend.app.personas.store import delete_persona as delete_item
+
+    try:
+        deleted = delete_item(persona_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Persona not found.")
+    return {"success": True, "deleted": persona_id}
+
+
+@api_router.get("/skills/catalog", status_code=status.HTTP_200_OK)
+async def skills_catalog() -> dict:
+    """Read-only description of every registered tool. Never executes one."""
+    from backend.app.skills.catalog import build_skill_catalog, catalog_summary
+
+    cards = build_skill_catalog()
+    return {"success": True, "summary": catalog_summary(cards), "skills": cards}
+
+
+@api_router.get("/auth/status", status_code=status.HTTP_200_OK)
+async def auth_status() -> dict:
+    """Whether the local token is required. Never reveals the token itself."""
+    from backend.app.security.local_auth import auth_required
+
+    return {"require_auth": auth_required(), "paired": False}
+
+
+@api_router.post("/auth/pair", status_code=status.HTTP_200_OK)
+async def pair_local(request: PairRequest) -> dict:
+    """Verify a pasted token. The token itself is never returned."""
+    from backend.app.security.local_auth import verify_token
+
+    if not verify_token(request.token):
+        raise HTTPException(status_code=401, detail="That local token was not accepted.")
+    return {"success": True, "paired": True}
+
+
+@api_router.get("/settings/provider-key", status_code=status.HTTP_200_OK)
+async def provider_key_status() -> dict:
+    """Report which providers have a real key. Keys themselves are never returned."""
+    from backend.app.brain.provider_key_store import provider_configured
+
+    return {
+        "success": True,
+        "providers": {name: {"configured": provider_configured(name)} for name in ("groq", "gemini", "nvidia")},
+        "note": "A saved key is written to the local .env file and needs a backend restart.",
+    }
+
+
+@api_router.post("/settings/provider-key", status_code=status.HTTP_200_OK)
+async def save_provider_key(request: ProviderKeyRequest) -> dict:
+    from backend.app.brain.provider_key_store import save_provider_key as save_key
+
+    if not request.key:
+        raise HTTPException(status_code=400, detail="key is required.")
+    try:
+        result = save_key(request.provider, request.key, request.slot)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+@api_router.delete("/settings/provider-key", status_code=status.HTTP_200_OK)
+async def delete_provider_key(provider: str = Query(..., min_length=1, max_length=20), slot: int = Query(1, ge=1, le=4)) -> dict:
+    from backend.app.brain.provider_key_store import delete_provider_key as delete_key
+
+    try:
+        return delete_key(provider, slot)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ==============================================================================
+# Phase 7-8: Your World web picks, awareness note, remote pairing (partial)
+# ==============================================================================
+
+
+class YourWorldSettingsRequest(BaseModel):
+    web_picks: Optional[StrictBool] = None
+    awareness: Optional[StrictBool] = None
+
+
+class RemotePairRequest(BaseModel):
+    project_id: str = Field("personal", max_length=128)
+
+
+class RemoteVerifyRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12)
+    token: str = Field(..., min_length=1, max_length=200)
+
+
+class RemoteChatRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12)
+    token: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=12000)
+
+
+@api_router.get("/settings/your_world", status_code=status.HTTP_200_OK)
+async def read_your_world_settings() -> dict:
+    from backend.app.core.your_world import get_your_world_settings
+
+    return {"success": True, "settings": get_your_world_settings()}
+
+
+@api_router.post("/settings/your_world", status_code=status.HTTP_200_OK)
+async def save_your_world_settings(request: YourWorldSettingsRequest) -> dict:
+    from backend.app.core.your_world import set_your_world_settings
+
+    patch = {key: value for key, value in request.model_dump().items() if value is not None}
+    if not patch:
+        raise HTTPException(status_code=400, detail="No setting was provided.")
+    try:
+        settings = set_your_world_settings(patch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "settings": settings}
+
+
+@api_router.post("/your_world/refresh", status_code=status.HTTP_200_OK)
+async def refresh_your_world(project_id: str = Query("personal", min_length=1, max_length=128)) -> dict:
+    """Opt-in web picks. Requires web_picks=true; never runs automatically."""
+    from backend.app.core.your_world import build_web_picks
+
+    try:
+        data = await build_web_picks(project_id=project_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Web picks failed: {str(exc)[:200]}") from exc
+    return {"success": True, "data": data, "error": None}
+
+
+@api_router.get("/awareness", status_code=status.HTTP_200_OK)
+async def awareness_status() -> dict:
+    """Local note only; off by default, never captures screen or audio."""
+    from backend.app.core.your_world import awareness_note
+
+    return {"success": True, "data": awareness_note()}
+
+
+@api_router.post("/remote/session", status_code=status.HTTP_200_OK)
+async def create_remote_session(request: RemotePairRequest) -> dict:
+    """Issue a short-lived pairing code. The token is shown once, never logged."""
+    from backend.app.security.remote_session import store
+
+    try:
+        data = store.create(request.project_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    return {"success": True, "data": data}
+
+
+@api_router.post("/remote/verify", status_code=status.HTTP_200_OK)
+async def verify_remote_session(request: RemoteVerifyRequest) -> dict:
+    from backend.app.security.remote_session import store
+
+    item = store.verify(request.code, request.token)
+    if item is None:
+        raise HTTPException(status_code=401, detail="That pairing code or token was not accepted.")
+    return {"success": True, "data": {"code": item["code"], "project_id": item["project_id"]}}
+
+
+@api_router.post("/remote/chat", status_code=status.HTTP_200_OK)
+async def remote_chat(request: RemoteChatRequest) -> dict:
+    """A bounded chat relay for a paired device. Not a call and not encrypted."""
+    from backend.app.security.remote_session import store
+    from backend.app.services.chat_service import process_chat_message
+
+    item = store.verify(request.code, request.token)
+    if item is None:
+        raise HTTPException(status_code=401, detail="Pair this device again; the code or token was not accepted.")
+    orchestrator = get_orchestrator()
+    try:
+        result = await process_chat_message(
+            orchestrator=orchestrator,
+            content=request.content,
+            session_id=None,
+            project_id=item["project_id"],
+            input_source="text",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Remote chat failed: {str(exc)[:200]}") from exc
+    return {"success": True, "data": {"content": result["content"], "session_id": result["session_id"],
+                                      "personality": result["personality"]}}

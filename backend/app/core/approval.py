@@ -102,7 +102,12 @@ def describe(tool_id: str, arguments: dict) -> str:
     """One short spoken question, no tool ids or symbols: 'Should I create notes.txt, Sir?'"""
     a = arguments or {}
     action = str(a.get("action") or "").lower()
-    if tool_id == "terminal_run":
+    if tool_id == "screenshot":
+        if a.get("image_path"):
+            question = f"Should I send the selected image {_name(a.get('image_path'))} to Google Gemini for analysis? The provider may retain it"
+        else:
+            question = "Should I capture your screen and save the image locally? It stays on disk until you delete it"
+    elif tool_id == "terminal_run":
         command = " ".join(str(a.get("command") or "").split())[:120]
         question = f"Should I run this command: {command}"
     elif tool_id == "file_write":

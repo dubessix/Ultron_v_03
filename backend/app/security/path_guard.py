@@ -178,6 +178,7 @@ def check_path(path_str: str) -> dict:
 
 
 _TOOL_PATH_FIELDS = {
+    "screenshot": ("image_path",),
     "file_read": ("filepath",),
     "file_actions": ("path",),
     "file_write": ("filepath",),
@@ -214,6 +215,8 @@ def resolve_project_root(project_id: str = "personal") -> dict:
     project_key = str(project_id or "personal").strip() or "personal"
     config = _load_security_config()
     configured = config.get("project_roots", {}) or {}
+    if not isinstance(configured, dict):
+        return {"safe": False, "reason": "invalid_project_roots_config", "project_id": project_key, "path": None}
     value = configured.get(project_key)
 
     # Test agents are always rooted below their isolated runtime, even when the
@@ -279,13 +282,32 @@ _PERSONAL_FOLDER_NAMES = {
 
 # Fields that name something that should ALREADY exist (auto-find applies);
 # every other path field names a new target (only its parent is auto-found).
+def available_project_roots() -> list[dict]:
+    """List configured projects whose canonical roots pass existing path policy."""
+    import re
+
+    configured = _load_security_config().get("project_roots", {}) or {}
+    if not isinstance(configured, dict):
+        configured = {}
+    names = {"personal"}
+    names.update(key for key in configured if isinstance(key, str))
+    projects = []
+    for name in sorted(names):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", name):
+            continue
+        decision = resolve_project_root(name)
+        if decision.get("safe"):
+            projects.append({"project_id": name, "path": decision["path"]})
+    return projects
+
+
 _CREATE_FIELDS = {
     ("create_folder", "folderpath"), ("rename_folder", "new_path"),
     ("copy_folder", "destination_path"), ("move_folder", "destination_path"),
     ("extract_zip", "extract_to"), ("convert_file_format", "destination_filepath"),
     ("git_clone", "directory"), ("download_file", "save_path"), ("file_write", "filepath"),
 }
-_FILE_FIELDS = {"filepath", "zippath", "source_filepath"}
+_FILE_FIELDS = {"filepath", "zippath", "source_filepath", "image_path"}
 
 
 def _personal_candidate(value: str, root: Path, *, tool_id: str = "", field: str = "") -> Path:

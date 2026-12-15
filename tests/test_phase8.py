@@ -106,6 +106,21 @@ class TestPhase8WebSocketArchitecture(unittest.TestCase):
             self.assertIsInstance(widget["data"]["todos_count"], int)
             self.assertGreaterEqual(widget["data"]["todos_count"], 0)
 
+    def test_same_client_id_keeps_independent_event_subscriptions(self):
+        import asyncio
+
+        client = TestClient(app)
+        with client.websocket_connect("/ws/events?client_id=web-reminders") as first:
+            with client.websocket_connect("/ws/events?client_id=web-reminders") as second:
+                self.assertEqual(ws_manager.get_active_client_count("events"), 2)
+                asyncio.run(ws_manager.broadcast("events", {"type": "test_event"}))
+                self.assertEqual(first.receive_json()["type"], "test_event")
+                self.assertEqual(second.receive_json()["type"], "test_event")
+            self.assertEqual(ws_manager.get_active_client_count("events"), 1)
+            asyncio.run(ws_manager.broadcast("events", {"type": "still_connected"}))
+            self.assertEqual(first.receive_json()["type"], "still_connected")
+        self.assertEqual(ws_manager.get_active_client_count("events"), 0)
+
     def test_websocket_broadcast_distribution(self):
         """Test 4: Verify thread-safe channel broadcasting across multiple concurrent clients."""
         client = TestClient(app)

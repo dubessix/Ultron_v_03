@@ -169,7 +169,13 @@ class TestPlanInOneCall(CalendarCase):
         self.assertFalse(bad["success"])
 
     def test_ten_more_minutes_moves_the_rest_of_the_day(self):
-        self.plan(self.day_plan())
+        # Anchor all blocks to the same future day; a real-clock start late at
+        # night otherwise crosses midnight, when shift deliberately stops.
+        from unittest.mock import patch
+        morning = (local(days=1)).replace(hour=9, minute=0)
+        with patch(f"{__name__}.local", return_value=morning):
+            blocks = self.day_plan()
+        self.plan(blocks)
         before = self.rows()
         result = run(self.tool.execute(action="shift", title=f"Physics block 2 {self.tag}", minutes=10))
         self.assertTrue(result["success"], result)

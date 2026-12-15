@@ -15,6 +15,9 @@ const apiMocks = vi.hoisted(() => ({
   executeTool: vi.fn(async () => ({ success: false, error: 'not used in voice tests' })),
   apiBase: 'http://127.0.0.1:8000',
   websocketBase: vi.fn(() => 'ws://127.0.0.1:8000'),
+  withToken: (url) => url,
+  getLocalToken: () => '',
+  setLocalToken: vi.fn(),
 }));
 
 vi.mock('./components/AppShell', () => ({
@@ -29,6 +32,9 @@ vi.mock('./api', () => ({
   apiBase: apiMocks.apiBase,
   executeTool: apiMocks.executeTool,
   websocketBase: apiMocks.websocketBase,
+  withToken: apiMocks.withToken,
+  getLocalToken: apiMocks.getLocalToken,
+  setLocalToken: apiMocks.setLocalToken,
 }));
 
 import App from './App';
@@ -90,6 +96,7 @@ beforeEach(() => {
   apiMocks.api.mockClear();
   apiMocks.executeTool.mockClear();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -124,7 +131,7 @@ describe('Voice C6 — canonical transport and response preservation', () => {
     const firstBody = JSON.parse(chatCalls[0][1].body);
     const secondBody = JSON.parse(chatCalls[1][1].body);
     expect(firstBody).toEqual({
-      session_id: null,
+      session_id: expect.any(String),
       project_id: 'personal',
       content: 'remember the first voice turn',
       input_source: 'voice',
@@ -369,5 +376,43 @@ describe('Exact spoken approval', () => {
     const call = apiMocks.api.mock.calls.find(([path]) => path === '/api/actions/confirm');
     expect(JSON.parse(call[1].body).confirmation_token).toBe('c6-exact-token-1234567890');
     expect(global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/api/chat'))).toHaveLength(1);
+  });
+});
+
+describe('project selection', () => {
+  it('starts a new session for a selected project and sends its scope with voice', async () => {
+    await renderConnectedApp(async (url, options = {}) => {
+      if (String(url).endsWith('/api/health')) return jsonResponse({ status: 'healthy', system_metrics: {} });
+      if (String(url).endsWith('/api/chat')) {
+        const body = JSON.parse(options.body);
+        return jsonResponse(voiceResponse('', { content: '', session_id: body.session_id,
+          project_id: body.project_id, pending_confirmation: null, voice_clarification: null,
+          structured_action: { action: 'none' }, events: [] }));
+      }
+      return jsonResponse({});
+    });
+    await act(async () => { await shellCapture.props.handleVoiceCommand('first project'); });
+    const first = JSON.parse(global.fetch.mock.calls.find(([url]) => String(url).endsWith('/api/chat'))[1].body);
+    await act(async () => { shellCapture.props.onChooseProject('demo'); });
+    expect(shellCapture.props.projectId).toBe('demo');
+    expect(shellCapture.props.messages).toEqual([]);
+    await act(async () => { await shellCapture.props.handleVoiceCommand('second project'); });
+    const calls = global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/api/chat'));
+    const second = JSON.parse(calls[1][1].body);
+    expect(second.project_id).toBe('demo');
+    expect(second.session_id).not.toBe(first.session_id);
+    expect(sessionStorage.getItem('ultron.activeProject.v1')).toBe('demo');
+  });
+
+  it('does not switch while an exact approval is pending', async () => {
+    await renderConnectedApp(async (url) => {
+      if (String(url).endsWith('/api/health')) return jsonResponse({ status: 'healthy', system_metrics: {} });
+      if (String(url).endsWith('/api/chat')) return jsonResponse(voiceResponse('pending'));
+      return jsonResponse({});
+    });
+    await act(async () => { await shellCapture.props.handleVoiceCommand('prepare action'); });
+    expect(shellCapture.props.projectSwitchDisabled).toBe(true);
+    await act(async () => { shellCapture.props.onChooseProject('demo'); });
+    expect(shellCapture.props.projectId).toBe('personal');
   });
 });

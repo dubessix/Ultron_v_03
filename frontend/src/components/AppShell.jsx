@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Code2, KeyRound, Mic, Orbit, Server, Square, Infinity as InfinityIcon } from 'lucide-react';
+import { Code2, KeyRound, Mic, Orbit, Server, Square, UserRound, Infinity as InfinityIcon } from 'lucide-react';
 import { SidebarTabs, CoreLinks, WorkspaceDeck } from './WorkspacePanels';
+import PairGate from './PairGate';
+import useOnline from '../hooks/useOnline';
 import RightPanel from './RightPanel';
 import ApprovalCard from './ApprovalCard';
 import BlobCanvas from './BlobCanvas';
 import WidgetRail from './WidgetRail';
 import ErrorBoundary from './ErrorBoundary';
 import useVoice from '../hooks/useVoice';
+import { coreStatus } from '../coreStatus';
 import { api } from '../api';
 
 const ALWAYS_LISTEN_KEY = 'ultron.alwaysListen';
@@ -61,10 +64,20 @@ export default function AppShell({
   onCancelPending,
   pendingAction,
   confirmingAction,
-  logs
+  logs,
+  actionTimeline = [],
+  eventConnection = 'connecting',
+  historyStatus = 'not_loaded',
+  projectId = 'personal', onChooseProject, projectSwitchDisabled = false,
+  lastVoiceRequestMs = null,
+  sessionId = null, onSelectPersonality
 }) {
   const [coreSection, setCoreSection] = useState(null);
+  const [reduceOrbMotion, setReduceOrbMotion] = useState(() => {
+    try { return window.localStorage.getItem('ultron.reduceOrbMotion') === '1'; } catch (_error) { return false; }
+  });
   const isZora = activePersonality === "zora";
+  const online = useOnline();
   const theme = getPersonalityTheme(activePersonality);
   const accentText = isZora ? "text-pink-400" : "text-emerald-400";
   const accentRing = isZora ? "border-pink-400/30" : "border-emerald-400/30";
@@ -125,6 +138,12 @@ export default function AppShell({
     }
   });
 
+  const core = coreStatus({
+    pendingApproval: Boolean(pendingAction?.confirmation_token), isSpeaking, isProcessing, aiState,
+    voiceEnabled, voicePaused, isListening: voice.isListening, wakeDetected: voice.wakeDetected,
+    voiceError: voice.voiceError, noSound: voice.noSound,
+  });
+
   const handleMicToggle = () => {
     // Mic showing an error: one click listens again (it does not switch off).
     if (voiceEnabled && voice.voiceError) {
@@ -180,6 +199,12 @@ export default function AppShell({
         '--identity-glow': theme.glow,
       }}
     >
+      <PairGate onPaired={() => setActivityText('Device paired.')} />
+      {!online && (
+        <div className="absolute left-1/2 top-3 z-[90] -translate-x-1/2 rounded-full border border-amber-400/25 bg-[#141009]/92 px-3 py-1.5 font-mono text-[8px] uppercase tracking-widest text-amber-200" role="status">
+          Offline — local features work, AI replies are unavailable
+        </div>
+      )}
       <WidgetRail
         widgetState={widgetState}
         toggleWidget={toggleWidget}
@@ -278,28 +303,26 @@ export default function AppShell({
           <div className="ultron-core-status absolute top-6 left-6 font-mono text-[9px] text-[#8B8B96] flex items-center gap-2 2xl:left-8 2xl:top-8 2xl:text-[10px]">
             <span>CORE STATUS:</span>
             <span className={`uppercase tracking-wider font-bold ${voice.wakeDetected ? accentText : "text-[#7DD3FC]"}`}>
-              {voice.wakeDetected
-                ? "WAKE DETECTED"
-                : voice.conversationActive && voice.isListening
-                  ? "COMMAND CAPTURE"
-                  : aiState}
+              {!backendConnected && core.state === 'idle' ? 'Backend offline' : core.label}
             </span>
           </div>
 
           <svg className="core-wires" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M270 90H350L470 163H680" />
-            <path d="M270 150H380L470 187H680" />
-            <path d="M270 210H380L470 211H680" />
-            <path d="M270 270H350L470 235H680" />
+            <path d="M300 82H375L480 136H720" />
+            <path d="M300 147H375L480 152H720" />
+            <path d="M300 211H375L480 168H720" />
+            <path d="M300 276H375L480 184H720" />
           </svg>
           <CoreLinks onNavigate={setCoreSection} />
           {/* Core Canvas particle loop component */}
           <div className="ultron-core-stage flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             <BlobCanvas 
-              aiState={voice.wakeDetected ? "wake_word_detected" : (voice.isListening ? "listening" : aiState)} 
+              aiState={core.state} 
               personality={activePersonality} 
               amplitude={0.0}
+              reduceMotion={reduceOrbMotion}
             />
+            <div className="core-stage-caption" aria-hidden="true"><strong>{aiName}</strong><span>PERSONAL ASSISTANT</span></div>
           </div>
 
           {/* Center Bottom floating pill control bar */}
@@ -317,6 +340,16 @@ export default function AppShell({
             >
               <Orbit size={12} strokeWidth={1.8} aria-hidden="true" />
               <span>{personalitySaving ? "Saving" : isZora ? "Zora Selected" : "Ultron Selected"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCoreSection(coreSection === 'Character' ? null : 'Character')}
+              aria-label="Open character studio"
+              className="hidden xl:inline-flex h-8 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 text-[8px] font-bold uppercase tracking-widest text-white/60 hover:text-white/90"
+            >
+              <UserRound size={12} strokeWidth={1.8} aria-hidden="true" />
+              <span>Character</span>
             </button>
 
             <span className="h-5 w-px bg-white/[0.08]" aria-hidden="true" />
@@ -409,6 +442,11 @@ export default function AppShell({
               >
                 {voiceStatusText}
               </div>
+              {!voicePaused && voice.isListening && (voice.wakeDetected || voice.conversationActive) && (
+                <div data-testid="voice-phase" className="text-[8px] uppercase tracking-widest text-white/60">
+                  {voice.wakeDetected ? "WAKE DETECTED" : "COMMAND CAPTURE"}
+                </div>
+              )}
               {voice.conversationActive && voice.heardText && (
                 <div
                   data-testid="voice-heard-text"
@@ -464,7 +502,7 @@ export default function AppShell({
 
         </main>
         {pendingAction?.confirmation_token && <ApprovalCard action={pendingAction} busy={confirmingAction} onApprove={onConfirmRun} onCancel={onCancelPending} />}
-        <WorkspaceDeck toggleWidget={toggleWidget} codingLog={codingLog} coreSection={coreSection} onCoreSection={setCoreSection} />
+        <WorkspaceDeck toggleWidget={toggleWidget} codingLog={codingLog} coreSection={coreSection} onCoreSection={setCoreSection} onRecognitionLanguage={setRecognitionLang} reduceOrbMotion={reduceOrbMotion} onReduceOrbMotion={setReduceOrbMotion} projectId={projectId} onChooseProject={onChooseProject} projectSwitchDisabled={projectSwitchDisabled} lastVoiceRequestMs={lastVoiceRequestMs} sessionId={sessionId} activePersonality={activePersonality} onSelectPersona={onSelectPersonality} onUseSkill={(skill) => setInputValue(`Please use ${skill.name} for: `)} onOpenMemory={() => toggleWidget?.('memory')} />
         </div>
 
         {/* Right column: Monospace dialogue history and textbox */}
@@ -477,6 +515,9 @@ export default function AppShell({
           activePersonality={activePersonality}
           backendStatus={backendStatus}
           logs={logs}
+          actionTimeline={actionTimeline}
+          eventConnection={eventConnection}
+          historyStatus={historyStatus}
         />
 
       </div>

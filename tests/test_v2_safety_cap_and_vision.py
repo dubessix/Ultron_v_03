@@ -168,21 +168,22 @@ class TestScreenVision(unittest.TestCase):
     def test_look_at_an_image_file(self):
         patcher, router = self.fake_orchestrator()
         with patcher:
-            result = run(self.tool().execute(image_path=str(self.png), question="read the error"))
+            result = run(self.tool().execute(image_path=str(self.png), question="read the error", image_sha256=__import__("hashlib").sha256(PNG).hexdigest()))
         self.assertTrue(result["success"], result)
         self.assertIn("ModuleNotFoundError", result["data"]["seen"])
         image, mime, question = router.look_at_image.call_args.args
         self.assertEqual((image, mime, question), (PNG, "image/png", "read the error"))
 
-    def test_screenshot_with_a_question_looks_at_the_new_picture(self):
-        patcher, router = self.fake_orchestrator("A Chrome window with YouTube open.")
+    def test_combined_capture_and_question_never_capture_or_upload(self):
+        patcher, router = self.fake_orchestrator()
         tool = self.tool()
-        shot = {"success": True, "data": {"saved_to": str(self.png), "size_kb": 1}, "error": None}
-        with patcher, patch.object(tool, "_capture", AsyncMock(return_value=shot)):
+        capture = AsyncMock()
+        with patcher, patch.object(tool, "_capture", capture):
             result = run(tool.execute(question="what's on my screen?"))
-        self.assertTrue(result["success"])
-        self.assertEqual(result["data"]["saved_to"], str(self.png))
-        self.assertEqual(result["data"]["seen"], "A Chrome window with YouTube open.")
+        self.assertFalse(result["success"])
+        self.assertIn("Capture the screenshot first", result["error"])
+        capture.assert_not_awaited()
+        router.look_at_image.assert_not_awaited()
 
     def test_plain_screenshot_does_not_call_the_ai(self):
         patcher, router = self.fake_orchestrator()
@@ -198,7 +199,7 @@ class TestScreenVision(unittest.TestCase):
         tool = self.tool()
         failed = {"success": False, "data": {}, "error": "No screenshot program worked."}
         with patcher, patch.object(tool, "_capture", AsyncMock(return_value=failed)):
-            self.assertEqual(run(tool.execute(question="what is this")), failed)
+            self.assertEqual(run(tool.execute()), failed)
         router.look_at_image.assert_not_called()
 
     def test_wrong_files_get_a_plain_answer(self):
@@ -212,7 +213,7 @@ class TestScreenVision(unittest.TestCase):
         router.look_at_image = AsyncMock(side_effect=RuntimeError("Every Gemini key is busy right now."))
         orch = type("O", (), {"router": router})()
         with patch("backend.app.router.get_orchestrator", return_value=orch):
-            result = run(self.tool().execute(image_path=str(self.png), question="read it"))
+            result = run(self.tool().execute(image_path=str(self.png), question="read it", image_sha256=__import__("hashlib").sha256(PNG).hexdigest()))
         self.assertFalse(result["success"])
         self.assertIn("could not look at it: Every Gemini key is busy", result["error"])
 

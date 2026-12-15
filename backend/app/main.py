@@ -14,6 +14,7 @@ import datetime
 import httpx
 import yaml
 from contextlib import asynccontextmanager
+from uuid import uuid4
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -54,6 +55,12 @@ app = FastAPI(
     lifespan=application_lifespan,
 )
 
+# Phase 5: optional bearer-token protection for the loopback API. Added before
+# CORS so CORS stays the outermost layer and can answer preflight requests.
+from backend.app.security.local_auth import LocalAuthMiddleware
+
+app.add_middleware(LocalAuthMiddleware)
+
 # Configure Cross-Origin Resource Sharing for the configured loopback frontend only.
 _frontend_port = _configured_frontend_port()
 app.add_middleware(
@@ -72,6 +79,15 @@ app.include_router(api_router)
 
 # Initialize the global, thread-safe WebSocket Connection Coordinator
 ws_manager = WebSocketManager()
+
+
+def _ws_token_ok(websocket: WebSocket) -> bool:
+    """Phase 5: fail closed on WebSocket handshakes when token protection is on."""
+    from backend.app.security.local_auth import auth_required, verify_token
+
+    if not auth_required():
+        return True
+    return verify_token(websocket.query_params.get("token"))
 
 from backend.app.core import live_progress  # noqa: E402  (Ultron talks while he works)
 
@@ -277,6 +293,16 @@ async def startup_event_handler():
             initialize_database(conn)
             print("[INFO] Database successfully initialized with WAL mode enabled.")
 
+        # Phase 5: make sure a local pairing token exists before the UI asks for it.
+        try:
+            from backend.app.security.local_auth import auth_required, ensure_token
+
+            if auth_required():
+                print("[INFO] Local token protection is ON; pairing token created.")
+            ensure_token()
+        except Exception as exc:
+            print(f"[WARN] Local pairing token unavailable: {exc}")
+
         from backend.app.brain.model_config import validate_model_config
         from backend.app.router import get_orchestrator
         model_status = validate_model_config()
@@ -400,6 +426,9 @@ async def websocket_chat_endpoint(websocket: WebSocket, client_id: str = "defaul
     Accepts user text, runs the shared canonical chat service (same pipeline as
     /api/chat), and returns the completed result with progress + widget pushes.
     """
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
     if not await ws_manager.connect("chat", client_id, websocket):
         return
     from backend.app.router import get_orchestrator
@@ -504,7 +533,16 @@ async def websocket_chat_endpoint(websocket: WebSocket, client_id: str = "defaul
 
 @app.websocket("/ws/events")
 async def websocket_events_endpoint(websocket: WebSocket, client_id: str = "default_client"):
-    """Server-initiated push channel. Broadcasters trigger alerts, reminders, and Zora auto-handoffs."""
+    """Server-initiated push channel. Each connection gets its own internal key.
+
+    Multiple dashboard tabs currently supply the same public client_id. A unique
+    server-side suffix prevents a newer tab replacing an older subscription or
+    a stale disconnect removing the newer one. This is not authentication.
+    """
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
+    client_id = f"{client_id[:80]}:{uuid4().hex}"
     if not await ws_manager.connect("events", client_id, websocket):
         return
     try:
@@ -530,6 +568,9 @@ async def websocket_browser_endpoint(websocket: WebSocket):
     """The Ultron Chrome extension: real tab control (only its pinned origin may connect)."""
     from backend.app.core import browser_bridge
 
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
     if not await ws_manager.connect("browser", "extension", websocket):
         return
     try:
@@ -547,6 +588,9 @@ async def websocket_browser_endpoint(websocket: WebSocket):
 @app.websocket("/ws/logs")
 async def websocket_logs_endpoint(websocket: WebSocket, client_id: str = "default_client"):
     """Streams terminal subprocess and local server logging actions in real-time."""
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
     if not await ws_manager.connect("logs", client_id, websocket):
         return
     try:
@@ -558,6 +602,9 @@ async def websocket_logs_endpoint(websocket: WebSocket, client_id: str = "defaul
 @app.websocket("/ws/dashboard")
 async def websocket_dashboard_endpoint(websocket: WebSocket, client_id: str = "default_client"):
     """Pushes local CPU/RAM hardware utilization and session metrics on intervals (Push-on-Change)."""
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
     if not await ws_manager.connect("dashboard", client_id, websocket):
         return
     try:

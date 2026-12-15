@@ -12,7 +12,7 @@ from typing import List, Dict, Optional, Any
 # initialize_database() creates the base schema then applies any pending
 # migrations by stepping user_version forward. NEVER renumber/delete old steps —
 # always append new ones.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Ordered migrations: {from_version: sql_or_callable}. Run in order until the DB
 # user_version reaches SCHEMA_VERSION. Each is idempotent (guarded statements).
@@ -21,6 +21,21 @@ _MIGRATIONS = {
     # this empty step simply advances user_version so future migrations have a
     # known starting point. Future schema changes append new steps below.
     0: "",
+    # 1 -> 2: minimal bounded tool-call state; never stores arguments or tokens.
+    1: """
+        CREATE TABLE IF NOT EXISTS action_history (
+            action_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            tool_id TEXT NOT NULL,
+            state TEXT NOT NULL,
+            sequence INTEGER NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_action_history_session_time
+            ON action_history (session_id, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_action_history_time
+            ON action_history (updated_at);
+    """,
 }
 
 
