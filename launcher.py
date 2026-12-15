@@ -276,6 +276,20 @@ class ServiceLauncher:
         ]
         return sum(1 for name in names if self._is_real_key(values.get(name, "")))
 
+    def _start_tray(self, url: str) -> None:
+        """Best-effort system tray icon. Never fatal, never starts headless."""
+        if os.environ.get("ULTRON_TRAY", "").strip().lower() in {"0", "false", "no"}:
+            return
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return
+        try:
+            from desktop.tray_app import run as run_tray
+
+            if run_tray(url, blocking=False):
+                self.log("Launcher", "Tray icon started (right-click it for actions).", "32")
+        except Exception as exc:  # noqa: BLE001 - tray is optional
+            self.log("Launcher", f"Tray unavailable: {exc}", "33")
+
     def render_ready(self, url: str, browser_opened: bool, browser_disabled: bool) -> None:
         elapsed = max(0.0, time.monotonic() - (self.launch_started_at or time.monotonic()))
         runtime = f"{elapsed:.1f}s" if elapsed < 60 else f"{int(elapsed // 60)}m {int(elapsed % 60)}s"
@@ -911,6 +925,7 @@ class ServiceLauncher:
             elif not browser_disabled:
                 self.log("Launcher", f"Both services healthy. Open {url} manually.", "33")
             self.render_ready(url, dispatched, browser_disabled)
+            self._start_tray(url)
             return self.monitor_services()
         finally:
             self.shutdown()

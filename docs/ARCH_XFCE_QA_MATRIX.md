@@ -25,6 +25,10 @@
 | 12 | Crash/restart | Kill the backend, restart | Dashboard reports the outage; no stale "working" state forever | |
 | 13 | Local token | Set `security.require_auth: true`, restart | Pairing screen appears; wrong token is rejected | |
 | 14 | Remote pairing | Settings → Remote → create code, verify | Code works within its TTL; expired code is rejected | |
+| 15 | System tray | Start Ultron, then check the panel tray | Tray icon appears; `ULTRON_TRAY=0` disables it; no crash when the display is missing | |
+| 16 | Global hotkey listener | `python -m backend.app.cli pushtotalk listen` (default `<ctrl>+<alt>+space`, override `ULTRON_HOTKEY`) | Hotkey opens the listening state; `ULTRON_HOTKEY` is honoured | |
+| 17 | Face lock | Settings → Privacy → enrol from camera, then Check face | Camera opens, enrolment stores the local model, check says enrolled/not; Disable removes the model | |
+| 18 | Peer voice call (experimental) | Two devices / two browsers, Settings → Remote → call | Both peers join with the same code; audio passes both ways; Hang up ends it | |
 
 ## Known sandbox limits
 - No real XFCE, audio, tray, hotkey or hardware was exercised here.

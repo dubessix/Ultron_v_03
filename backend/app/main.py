@@ -563,6 +563,52 @@ async def websocket_events_endpoint(websocket: WebSocket, client_id: str = "defa
         print(f"[WS_EVENTS] Connection closed: {exc}")
         ws_manager.disconnect("events", client_id)
 
+@app.websocket("/ws/call")
+async def websocket_call_endpoint(websocket: WebSocket, code: str = "", token: str = ""):
+    """Experimental peer voice call: relay audio between two paired browsers.
+
+    Requires the local token (when enabled) and a valid pairing code+token.
+    The server only relays chunks; it never stores or decodes them.
+    """
+    from backend.app.core import call_relay
+    from backend.app.security.remote_session import store as remote_store
+
+    if not _ws_token_ok(websocket):
+        await websocket.close(code=4401)
+        return
+    if not code or remote_store.verify(code, token) is None:
+        await websocket.close(code=4402)
+        return
+    state = await call_relay.relay.join(code, websocket)
+    if state == "full":
+        await websocket.close(code=4403)
+        return
+    await websocket.send_json({"type": "state", "state": state, "peers": call_relay.relay.peers(code)})
+    try:
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
+            data = message.get("bytes")
+            if data is None and message.get("text") is not None:
+                data = message["text"]
+            if data is None:
+                continue
+            await call_relay.relay.relay(code, websocket, data)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:  # noqa: BLE001 - never let one peer kill the room
+        print(f"[WS_CALL] Connection closed: {exc}")
+    finally:
+        await call_relay.relay.leave(code, websocket)
+        remaining = call_relay.relay.peers(code)
+        if remaining:
+            try:
+                await call_relay.relay.relay(code, websocket, {"type": "peer_left", "peers": remaining})
+            except Exception:
+                pass
+
+
 @app.websocket("/ws/browser")
 async def websocket_browser_endpoint(websocket: WebSocket):
     """The Ultron Chrome extension: real tab control (only its pinned origin may connect)."""

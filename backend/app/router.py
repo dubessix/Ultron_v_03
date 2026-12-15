@@ -1132,3 +1132,49 @@ async def remote_chat(request: RemoteChatRequest) -> dict:
         raise HTTPException(status_code=502, detail=f"Remote chat failed: {str(exc)[:200]}") from exc
     return {"success": True, "data": {"content": result["content"], "session_id": result["session_id"],
                                       "personality": result["personality"]}}
+
+
+# ==============================================================================
+# Face lock (opt-in, local-only, experimental)
+# ==============================================================================
+
+
+class FaceEnrollRequest(BaseModel):
+    samples: int = Field(20, ge=5, le=60)
+
+
+@api_router.get("/face-lock/status", status_code=status.HTTP_200_OK)
+async def face_lock_status() -> dict:
+    from backend.app.security import face_lock
+
+    return {"success": True, "data": face_lock.status()}
+
+
+@api_router.post("/face-lock/enroll", status_code=status.HTTP_200_OK)
+async def face_lock_enroll(request: FaceEnrollRequest) -> dict:
+    """Capture local face images and train a local model. Off until enrolled."""
+    from backend.app.security import face_lock
+
+    try:
+        data = face_lock.enroll(samples=request.samples)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Face enrolment failed: {str(exc)[:200]}") from exc
+    return {"success": bool(data.get("enrolled")), "data": data, "error": data.get("error")}
+
+
+@api_router.post("/face-lock/verify", status_code=status.HTTP_200_OK)
+async def face_lock_verify() -> dict:
+    from backend.app.security import face_lock
+
+    try:
+        data = face_lock.verify()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Face check failed: {str(exc)[:200]}") from exc
+    return {"success": True, "data": data, "error": data.get("error")}
+
+
+@api_router.delete("/face-lock", status_code=status.HTTP_200_OK)
+async def face_lock_disable() -> dict:
+    from backend.app.security import face_lock
+
+    return {"success": True, "data": face_lock.disable()}

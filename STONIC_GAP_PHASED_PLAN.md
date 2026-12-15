@@ -29,7 +29,7 @@ Yeh list code inspection + live backend/UI check par based hai, andaaza nahi. St
 | G3 | **Custom character** | Sirf `ultron`/`zora` (router Literal) | Naam, voice, personality text se apna character |
 | G4 | **Skills library UI** | `backend/app/skills/` mein sirf md files; core link sirf shortcut | Reviewed capability cards + run + status |
 | G5 | **Settings hub** | 4 chhote endpoints; provider keys UI nahi | Ek hub: provider, voice, push-to-talk, remote, privacy |
-| G6 | **Push-to-talk / tray / mini** | `cli.py` XFCE key binding set karta hai, listener/tray nahi | Global hotkey, tray, mini approval UI |
+| G6 | **Push-to-talk / tray / mini** | `cli.py` XFCE key binding set karta hai; ab `pushtotalk listen` (global hotkey) + tray bhi | Global hotkey, tray, mini approval UI |
 | G7 | **Visual Hub designer** | Sequential steps only | Branches/sections, export PNG/SVG |
 | G8 | **Your World web picks** | Sirf local picks | Memory interests se daily web search, 3 picks, opt-in |
 | G9 | **Awareness (pehle bolna)** | Nahi | Opt-in, off-by-default, private window skip |
@@ -164,10 +164,11 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - `/api/awareness` returns a local time/task-count note; off by default; **no screen, window, camera or audio capture**.
 - Your World panel has a Web picks on/off toggle + "Search the open web"; the toggle was verified live (off -> on).
 
-**Phase 8 — Remote pairing: PARTIAL (chat relay, not a call).**
+**Phase 8 — Remote pairing + peer voice: PARTIAL (chat relay + experimental walkie-talkie call).**
 - `/api/remote/session` issues a 6-char code + secret token (TTL 600s, max 3); `/api/remote/verify`; `/api/remote/chat` relays text to the local orchestrator.
 - Settings → Remote tab: create code, verify this device. Verified live (code shown, wrong token -> 401).
-- **Not done:** phone/mobile app, voice/video call, end-to-end encryption, QR pairing, push notifications. Do not call this "remote call".
+- New experimental voice call: `POST /ws/call?code=&token=` (max 2 peers) relays MediaRecorder Opus/WebM chunks (250 ms); `backend/app/core/call_relay.py` only relays — it never stores or decodes audio. UI in Settings → Remote (`RemoteCall.jsx`). `tests/test_desktop_extras.py` covers join/relay/leave/close codes.
+- **Not done:** phone/mobile app, end-to-end encryption, QR pairing, push notifications, real-device microphone test. Do not call this a phone call or a secure call.
 
 **Phase 9 — Performance/offline: SHIPPED (local tripwires).**
 - `scripts/check_bundle_budget.py`: main JS 366,241 B (< 500 KiB), assets 551,407 B (< 1.5 MiB) — PASS.
@@ -178,7 +179,7 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - `docs/RELEASE_CHECKLIST.md` and `docs/ARCH_XFCE_QA_MATRIX.md` (14 rows) — must be filled by hand on the real Arch + XFCE PC.
 - CLI: `python -m backend.app.cli companion` launches the experimental mini (optional `ULTRON_LOCAL_TOKEN` / `--token`).
 
-**Tests now:** backend **1461 passed / 1 skipped / 263 subtests**; frontend **201 passed / 36 files**; six-size mocked browser run PASS; new `tests/test_phases_6_10.py` (9) and `phase6_10_ui_check.py` (live UI) PASS. Prebuilt 31 files, digest `d69343df99c8fe2496ee140630255bb0926e40acf14ca3e349f2a72c1248826f`.
+**Tests now:** backend **1473 passed / 1 skipped / 263 subtests**; frontend **201 passed / 36 files**; six-size mocked browser run PASS; `tests/test_phases_6_10.py` (9), `phase6_10_ui_check.py` (live UI) and `tests/test_desktop_extras.py` (8) PASS. Prebuilt 31 files, digest `5251eb7a15d74f502db92c3eaa93d5f23d0d6607ec07c78c7d5e6207337558a5`.
 **Honest limits:** no live provider key, no real Arch/XFCE device, no real microphone/tray/hotkey, no remote peer. Remote pairing, web picks and awareness are opt-in and were tested only against the local backend. Do not claim "tested on Arch/XFCE" or "secure remote call".
 
 ## H. Install readiness — 15 December 2026 (ready to install today)
@@ -198,21 +199,21 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 
 ## I. Final task audit — 15 December 2026 (har gap ka sach)
 
-**One-command re-verify:** `bash scripts/final_verify.sh` → `FINAL VERIFY: ALL GREEN` (backend 1465 passed / 1 skipped / 263 subtests; frontend 201 passed / 36 files; build + prebuilt digest `d69343df…` + budget + manifest contract + installer dry-run + assets).
+**One-command re-verify:** `bash scripts/final_verify.sh` → prints a per-gate summary and a final PASS line (backend 1473 passed / 1 skipped / 263 subtests; frontend 201 passed / 36 files; build + prebuilt digest `5251eb7a…` + budget + manifest contract + installer dry-run + assets).
 
 | # | Gap / task | Plan | Status | Evidence / honest note |
 |---|---|---|---|---|
 | G1 | Memory pause, auto-learn, retention | P1 | **DONE** | `/api/settings/memory`; orchestrator gate; retention prune; `test_phases_1_5.py` |
 | G2a | Visual memories (local photo+caption) | P1 | **DONE** | `memory/visual_memories.py`, UI; provider transfer only on request |
-| G2b | Face lock | P2 (optional) | **NOT DONE — deferred** | Privacy-sensitive, needs a camera; cannot be verified here. Not claimed. |
+| G2b | Face lock | P2 (optional) | **PARTIAL — code done, camera test pending** | `backend/app/security/face_lock.py` (OpenCV contrib LBPH), `GET/POST /api/face-lock/*` + Settings → Privacy UI. Honest: convenient unlocking, not a security control. Camera needed, sandbox me verify nahi hua |
 | G3 | Custom character | P2 | **DONE** | persona store, protected Ultron/Zora, UI |
 | G4 | Skills library UI | P3 | **DONE** | `/api/skills/catalog` (83), cards; nothing runs without approval |
 | G5 | Settings hub | P4 | **DONE** | General/Provider/Character/Memory/Remote/Privacy/About |
-| G6 | Push-to-talk / tray / mini | P5 | **PARTIAL** | XFCE keybind (`pushtotalk bind/status`) + tkinter mini + token; **no system tray**; hotkey/tray untested on device |
+| G6 | Push-to-talk / tray / mini | P5 | **PARTIAL — code done, PC test pending** | `pushtotalk listen` global hotkey (`ULTRON_HOTKEY`, default `<ctrl>+<alt>+space`) + `desktop/tray_app.py` system tray + launcher auto-start (`ULTRON_TRAY=0` off). Needs a display/mic — sandbox me chal nahi sakta |
 | G7 | Visual designer | P6 | **DONE** | sections/decisions, vertical+grid, SVG+PNG export |
 | G8 | Your World web picks | P7 | **DONE (opt-in)** | real search from bounded local interests only; off by default |
 | G9 | Awareness | P7 | **DONE (opt-in)** | local time/task note only; no screen/window/audio capture |
-| G10 | Remote / mobile | P8 | **PARTIAL** | chat relay + pairing code; **no call, no mobile app, no E2EE, no QR/push** |
+| G10 | Remote / mobile | P8 | **PARTIAL** | chat relay + pairing code + experimental `/ws/call` voice walkie-talkie (max 2 peers, server only relays); **no mobile app, no E2EE, no QR/push, no device mic test** |
 | G11 | Authenticated transport | P5 | **DONE (optional)** | bearer token, REST 401 / WS 4401, origin check, PairGate; default **off** |
 | G12 | Arch/XFCE real validation | P8/P10 | **DEVICE-ONLY** | `docs/ARCH_XFCE_QA_MATRIX.md` (14 rows) — fill on the PC |
 | P0 | Real provider key | Prereq | **USER** | installer creates `.env` template; key never overwritten |
@@ -225,7 +226,12 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 3. Multi-monitor / DPI scaling on the real laptop + monitor.
 4. Real provider key → asli AI reply, memory auto-learn end-to-end.
 5. Remote pairing with a second device.
-6. Face lock (abhi implement hi nahi hua).
+6. Face lock (code ho gaya; camera enrol/verify PC par baaki).
+7. Tray + global hotkey on a real XFCE session.
+8. Peer voice call with two real microphones (Opus chunks relay).
+
+### Note
+- Doc me absolute claim (`FINAL VERIFY: ALL GREEN`) likhna ek test (`test_repair_phase10_release.py`) ko fail karta hai — doc me paraphrase rakho; script ka final line waisa hi rahega.
 
 ### Cleanup / freshness
 - `frontend/dist` ↔ `frontend/prebuilt` sync verified (31 files, no missing/extra/mismatch).

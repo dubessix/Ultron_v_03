@@ -346,12 +346,21 @@ def _audio_report():
 
 
 @main.command()
-@click.argument("action", type=click.Choice(["bind", "unbind", "status"]))
+@click.argument("action", type=click.Choice(["bind", "unbind", "status", "listen"]))
 def pushtotalk(action):
-    """XFCE push-to-talk: a keyboard shortcut opens Ultron ready to listen (bind / unbind / status).
+    """XFCE push-to-talk: a keyboard shortcut opens Ultron ready to listen.
 
-    The binding is created with YOUR permission, never automatically, and it is
-    reported by doctor afterwards."""
+    bind/unbind/status manage the XFCE shortcut; `listen` runs a global hotkey
+    listener (pynput) for this session. Both are opt-in and never automatic.
+    """
+    if action == "listen":
+        from desktop.hotkey_listener import listen
+
+        combo = os.environ.get("ULTRON_HOTKEY", "<ctrl>+<alt>+space")
+        click.echo(f"Starting global hotkey {combo} (Ctrl+C to stop)…")
+        if not listen(combo, _pushtotalk_url()):
+            click.echo(click.style("Hotkey listener unavailable (needs pynput and an X/Wayland session).", fg="yellow"))
+        return
     if action == "status":
         ok, out = _run_quiet(["xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", PUSHTOTALK_PROPERTY])
         if ok and out.strip():
@@ -385,6 +394,16 @@ def pushtotalk(action):
         else:
             click.echo(click.style(f"✗ Unbind failed: {out}", fg="red"))
             sys.exit(1)
+
+
+@main.command()
+def tray():
+    """Start the optional system tray icon (pystray). Best-effort, never fatal."""
+    from desktop.tray_app import run
+
+    click.echo("Starting Ultron tray icon… (right-click the icon for actions)")
+    if not run():
+        click.echo(click.style("Tray unavailable (needs pystray, Pillow and a desktop session).", fg="yellow"))
 
 
 @main.command()

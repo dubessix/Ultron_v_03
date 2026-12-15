@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Loader2, Save } from 'lucide-react';
 import { api } from '../api';
 import AssistantSettings from './AssistantSettings';
 import CharacterStudio from './CharacterStudio';
+import RemoteCall from './RemoteCall';
 
 const TABS = ['General', 'Provider', 'Character', 'Memory', 'Remote', 'Privacy', 'About'];
 
@@ -22,6 +23,51 @@ export default function SettingsHub(props) {
   const [message, setMessage] = useState('');
   const [remote, setRemote] = useState({ code: '', token: '', paired: false });
   const [remoteMessage, setRemoteMessage] = useState('');
+  const [face, setFace] = useState(null);
+  const [faceMessage, setFaceMessage] = useState('');
+
+  const loadFace = useCallback(async () => {
+    try {
+      const result = await api('/api/face-lock/status');
+      setFace(result.data);
+    } catch (error) {
+      setFaceMessage(error.message || 'Face lock status unavailable.');
+    }
+  }, []);
+
+  async function enrollFace() {
+    setFaceMessage('Look at the camera in good light…');
+    try {
+      const result = await api('/api/face-lock/enroll', { method: 'POST', body: JSON.stringify({ samples: 20 }) });
+      setFace(result.data);
+      setFaceMessage(result.error || (result.data?.enrolled ? `Enrolled with ${result.data.samples} local images.` : 'Enrolment failed.'));
+    } catch (error) {
+      setFaceMessage(error.message || 'Enrolment failed.');
+    }
+  }
+
+  async function verifyFace() {
+    setFaceMessage('Checking the camera…');
+    try {
+      const result = await api('/api/face-lock/verify', { method: 'POST' });
+      const data = result.data || {};
+      setFaceMessage(data.error || (data.match ? `Match (confidence ${data.confidence}).` : `No match (confidence ${data.confidence}).`));
+    } catch (error) {
+      setFaceMessage(error.message || 'Face check failed.');
+    }
+  }
+
+  async function disableFace() {
+    try {
+      const result = await api('/api/face-lock', { method: 'DELETE' });
+      setFace(result.data);
+      setFaceMessage('Face lock disabled and local images deleted.');
+    } catch (error) {
+      setFaceMessage(error.message || 'Could not disable face lock.');
+    }
+  }
+
+  useEffect(() => { loadFace(); }, [loadFace]);
 
   async function createRemoteSession() {
     setBusy(true);
@@ -202,6 +248,8 @@ export default function SettingsHub(props) {
         </div>
       )}
 
+      {tab === 'Remote' && <RemoteCall code={remote.code} token={remote.token} />}
+
       {tab === 'Memory' && (
         <div className="space-y-2 rounded-lg border border-white/[0.08] bg-black/15 p-3">
           <h3 className="text-[10px] font-bold uppercase tracking-wider text-white/60">Memory</h3>
@@ -214,12 +262,25 @@ export default function SettingsHub(props) {
       )}
 
       {tab === 'Privacy' && (
+        <>
         <div className="space-y-2 rounded-lg border border-white/[0.08] bg-black/15 p-3 text-[9px] leading-relaxed text-white/50">
           <h3 className="text-[10px] font-bold uppercase tracking-wider text-white/60">Privacy & truth</h3>
           <p>Memory, visual memories and provider keys stay on this machine. A provider key is required for real AI replies; until one is configured the assistant says so instead of pretending.</p>
           <p>Browser speech recognition may use the browser's own service. Local token protection is optional and can be enabled in config.yaml (security.require_auth).</p>
           <p>Deleting a memory does not prove removal from chat history, exports or backups.</p>
         </div>
+        <div className="space-y-2 rounded-lg border border-white/[0.08] bg-black/15 p-3 text-[9px] leading-relaxed text-white/50">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-white/60">Face lock (local, experimental)</h3>
+          <p>Face images stay on this machine and are never uploaded. LBPH is convenient unlocking, not a security control. Off until you enrol.</p>
+          <p className="font-mono text-white/40">{face ? `Status: ${face.enrolled ? `enrolled (${face.samples} images)` : 'not enrolled'}` : 'Status: checking…'}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="workspace-action" onClick={enrollFace} disabled={busy}>Enrol from camera</button>
+            <button type="button" className="workspace-action" onClick={verifyFace} disabled={busy || !face?.enrolled}>Check face</button>
+            <button type="button" className="workspace-action" onClick={disableFace} disabled={busy || !face?.enrolled}>Disable</button>
+          </div>
+          {faceMessage && <p role="status" className="text-white/45">{faceMessage}</p>}
+        </div>
+        </>
       )}
 
       {tab === 'About' && (
