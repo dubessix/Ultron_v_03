@@ -249,9 +249,20 @@ class TestP3DoctorShowsTheBrainState(unittest.TestCase):
 
     def test_extension_hint_names_the_real_folder(self):
         from backend.app.health_checks import check_browser_helper
+        from backend.app.install_paths import ASSET_ROOT
 
         checks = check_browser_helper(8000, fetch=lambda url: {"browser_helper": {"connected": False}})
-        self.assertIn("ultron-v2/extension/chrome", checks[0][2])
+        self.assertIn(str(ASSET_ROOT / "extension" / "chrome"), checks[0][2])
+
+    def test_autostart_hint_names_the_real_root(self):
+        from unittest.mock import patch
+
+        from backend.app import health_checks
+        from backend.app.install_paths import ASSET_ROOT
+
+        with patch("backend.app.autostart.status", return_value={"enabled": False, "how": ""}):
+            checks = health_checks.check_autostart()
+        self.assertIn(str(ASSET_ROOT), checks[0][2])
 
 
 if __name__ == "__main__":

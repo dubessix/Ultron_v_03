@@ -333,14 +333,18 @@ def _audio_report():
         report.append(("ok", f"Speakers/audio server: running (default sink: {sink or 'unknown'})."))
     else:
         report.append(("warn", "Audio server control (pactl) not available; speakers not verified here."))
-    bind_ok, bind_out = _run_quiet(
-        ["xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", PUSHTOTALK_PROPERTY])
-    if bind_ok and bind_out.strip():
-        report.append(("ok", f"Push-to-talk binding: set ({PUSHTOTALK_PROPERTY.rsplit('/', 1)[-1]})."))
-    elif bind_ok:
-        report.append(("warn", "Push-to-talk binding: not set. Run: python -m backend.app.cli pushtotalk bind"))
+    if shutil.which("xfconf-query") is None:
+        report.append(("warn", "xfconf-query not installed: push-to-talk binding not checked. "
+                               "Install xfconf (e.g. sudo pacman -S xfconf)."))
     else:
-        report.append(("warn", f"xfconf-query not available (not an XFCE session?): push-to-talk not checked ({bind_out})."))
+        bind_ok, bind_out = _run_quiet(
+            ["xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", PUSHTOTALK_PROPERTY])
+        if bind_ok and bind_out.strip():
+            report.append(("ok", f"Push-to-talk binding: set ({PUSHTOTALK_PROPERTY.rsplit('/', 1)[-1]})."))
+        elif bind_ok:
+            report.append(("warn", "Push-to-talk binding: not set. Run: python -m backend.app.cli pushtotalk bind"))
+        else:
+            report.append(("warn", f"Push-to-talk binding not readable: {bind_out}"))
     report.append(("ok", "Browser speech (listening and voice) is verified inside the app, not here."))
     return report
 

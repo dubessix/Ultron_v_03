@@ -65,7 +65,7 @@ class TestAudioReport(unittest.TestCase):
         lines = [line for _level, line in report]
         self.assertTrue(any("Microphone" in line and "no capture device" in line for line in lines))
         self.assertTrue(any("pactl" in line for line in lines))
-        self.assertTrue(any("push-to-talk not checked" in line for line in lines))
+        self.assertTrue(any("push-to-talk binding not checked" in line for line in lines))
         self.assertTrue(any("inside the app" in line for line in lines))
         self.assertTrue(all(level in {"ok", "warn"} for level, _line in report))
 
@@ -79,7 +79,8 @@ class TestAudioReport(unittest.TestCase):
                 return True, "xdg-open \"http://127.0.0.1:5173/?listen=1\""
             return False, f"{args[0]} not installed"
 
-        with patch("backend.app.cli._run_quiet", side_effect=fake_run):
+        with patch("backend.app.cli._run_quiet", side_effect=fake_run), \
+                patch("backend.app.cli.shutil.which", return_value="/usr/bin/xfconf-query"):
             report = _audio_report()
         lines = [line for _level, line in report]
         self.assertTrue(any("visible to ALSA" in line for line in lines))

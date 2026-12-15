@@ -59,7 +59,7 @@ def check_models() -> list[Check]:
         retired = ", ".join(item.replace("|", " ") for item in state["gone"])
         return [("ok", line, ""),
                 ("warn", f"Retired by the provider (Ultron switched by himself): {retired}.",
-                 "Nothing to do. Optional: update ultron-v2 some day for newer models.")]
+                 "Nothing to do. Optional: update Ultron some day for newer models.")]
     return [("ok", line, "")]
 
 
@@ -96,9 +96,11 @@ def check_browser_helper(port: int, fetch: Optional[Callable[[str], dict]] = Non
     if helper.get("connected"):
         version = f" (version {helper['version']})" if helper.get("version") else ""
         return [("ok", f"Chrome helper is connected{version}: tab control works.", "")]
+    from backend.app.install_paths import ASSET_ROOT
+
     return [("warn", "Chrome helper is not connected: close tab / switch tab will not work.",
              "Open chrome://extensions, turn on Developer mode, Load unpacked, "
-             "pick the folder ultron-v2/extension/chrome.")]
+             f"pick the folder {ASSET_ROOT / 'extension' / 'chrome'}.")]
 
 
 def check_brain_state(port: int, fetch: Optional[Callable[[str], dict]] = None) -> list[Check]:
@@ -215,7 +217,10 @@ def check_autostart() -> list[Check]:
         return [("warn", f"Could not read autostart: {exc}", "")]
     if info["enabled"]:
         return [("ok", f"Starts at login ({info['how']}) and restarts after a crash.", "")]
-    return [("warn", "Ultron does not start at login.", "Optional: cd ~/ultron-v2 && .venv/bin/python -m backend.app.cli autostart on")]
+    from backend.app.install_paths import ASSET_ROOT
+
+    return [("warn", "Ultron does not start at login.",
+             f"Optional: cd {ASSET_ROOT} && .venv/bin/python -m backend.app.cli autostart on")]
 
 
 def check_data_folder(home: Path) -> list[Check]:
