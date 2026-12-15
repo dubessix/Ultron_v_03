@@ -365,18 +365,30 @@ class TestOneWordRestore(TempFolder):
 
 # ----------------------------------------------------------------------- E1
 class TestLockedVersions(unittest.TestCase):
+    @staticmethod
+    def _pin(line: str):
+        """Return (name, version) from a pin line, ignoring any environment marker."""
+        line = line.split(";", 1)[0].strip()
+        if not line or line.startswith("#"):
+            return None
+        name, version = line.split("==")
+        return name.lower().replace("_", "-"), version
+
     def test_constraints_cover_every_requirement_with_same_version(self):
-        pins = {}
+        # A requirement may legitimately have more than one pinned version when
+        # an environment marker selects a wheel for a newer Python (numpy on 3.14).
+        pins: dict[str, set[str]] = {}
         for line in (ROOT / "constraints.txt").read_text(encoding="utf-8").splitlines():
-            line = line.split(";")[0].strip()
-            if line and not line.startswith("#"):
-                name, version = line.split("==")
-                pins[name.lower().replace("_", "-")] = version
+            parsed = self._pin(line)
+            if parsed:
+                pins.setdefault(parsed[0], set()).add(parsed[1])
         self.assertGreater(len(pins), 20)  # hidden dependencies are locked too
         for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
-            if line.strip() and not line.startswith("#"):
-                name, version = line.strip().split("==")
-                self.assertEqual(pins[name.lower().replace("_", "-")], version, name)
+            parsed = self._pin(line)
+            if not parsed:
+                continue
+            name, version = parsed
+            self.assertIn(version, pins.get(name, set()), name)
         for hidden in ("starlette", "anyio", "pydantic-core", "h11", "aiohttp"):
             self.assertIn(hidden, pins)
 

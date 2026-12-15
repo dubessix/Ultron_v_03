@@ -254,3 +254,20 @@ Har phase ke baad: backend + frontend full regression, build, prebuilt digest, a
 - README aur `useVoice.js` ke error messages isi hisaab se update kiye gaye hain; purani "Brave/Opera/Firefox have no working speech" wording hatai gayi.
 
 **G2b face lock / G6 tray-hotkey / G10 voice** — code + local checks done, asli PC test baaki (QA matrix 18 rows).
+
+
+## N. Arch PC par install fix — Python 3.14 / numpy wheel (13 December 2026)
+
+**Problem (aapke terminal se):** `pip install` ne numpy 2.2.6 **source se build** kiya (cp314 wheel nahi hai), aur compiler ne `attribute 'target' argument 'evex512' is unknown` diya.
+
+**Cause:** Arch ka default `python3` ab **3.14** hai; `numpy==2.2.6` ke cp314 wheels nahi hain.
+
+**Fix:** `requirements.txt` + `constraints.txt` me marker-based pin:
+- `numpy==2.2.6 ; python_version < "3.14"` (purana tested path)
+- `numpy==2.4.3 ; python_version >= "3.14"` (cp314 wheel — PyPI se confirm)
+
+Baaki binary deps cp314-compatible paye gaye: opencv-contrib (cp37-abi3), pillow 13, pydantic-core 2.46.4, psutil 7.2.2, PyYAML 6.0.3, websockets 17 — sab ke cp314 wheels hain. Sirf numpy problem tha.
+
+**Verify:** sandbox me numpy 2.4.3 install karke poora suite chalaya (green), phir 2.2.6 restore. Naya test `tests/test_python_requirements.py` marker lines lock karta hai; `test_v2_step_e_upkeep` ab multiple marker-pins handle karta hai. README + INSTALL_TODAY me troubleshooting row add hui.
+
+**User ke liye recovery:** `git pull && rm -rf .venv && bash scripts/install_arch.sh`.

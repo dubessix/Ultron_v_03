@@ -76,6 +76,7 @@ You should see `ULTRON IS ONLINE`, `Dashboard http://127.0.0.1:5173`, and a brow
 | Port already in use | another Ultron is running: `.venv/bin/python -m backend.app.cli stop` |
 | No browser opened | open `http://127.0.0.1:5173` manually |
 | `.venv` broken | `bash scripts/install_arch.sh --reinstall-venv` |
+| pip tries to **build numpy from source** (`attribute 'target' argument 'evex512' is unknown`) | Arch's Python 3.14 has no numpy 2.2.6 wheel. `requirements.txt` now selects `numpy==2.4.3` on Python 3.14 (wheel). Update (`git pull`) and reinstall: `rm -rf .venv && bash scripts/install_arch.sh` |
 | UI looks stale | `bash scripts/ship_ui.sh` (or re-run the installer) |
 
 ## Honest limits (do not skip)
