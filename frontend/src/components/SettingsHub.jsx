@@ -3,9 +3,10 @@ import { Eye, EyeOff, KeyRound, Loader2, Save } from 'lucide-react';
 import { api } from '../api';
 import AssistantSettings from './AssistantSettings';
 import CharacterStudio from './CharacterStudio';
+import ModelPage from './ModelPage';
 import RemoteCall from './RemoteCall';
 
-const TABS = ['General', 'Provider', 'Character', 'Memory', 'Remote', 'Privacy', 'About'];
+const TABS = ['General', 'Provider', 'Model', 'Character', 'Memory', 'Remote', 'Privacy', 'About'];
 
 /**
  * Phase 4: one settings hub. Provider keys are stored in the local .env file
@@ -220,6 +221,8 @@ export default function SettingsHub(props) {
           <p role="status" className="text-[9px] text-white/50">{message}</p>
         </div>
       )}
+
+      {tab === 'Model' && <ModelPage />}
 
       {tab === 'Character' && (
         <CharacterStudio sessionId={props.sessionId} activePersonality={props.activePersonality} onSelect={props.onSelectPersona} />

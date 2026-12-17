@@ -787,6 +787,47 @@ async def provider_status(live: bool = Query(False, description="Make one tiny l
     return report
 
 
+@api_router.get("/models", status_code=status.HTTP_200_OK)
+async def model_catalog() -> dict:
+    """Every model Ultron can use: effective IDs, owner candidates, validation.
+
+    Read-only on purpose: switching the active model is a config.yaml / env
+    change plus a backend restart, so this page never pretends to hot-swap one.
+    """
+    from backend.app.brain.model_config import (
+        get_ai_runtime_settings,
+        get_all_models,
+        get_embedding_dimensions,
+        preferred_models,
+        validate_model_config,
+    )
+
+    orchestrator = get_orchestrator()
+    manager = orchestrator.router.key_manager
+    models = get_all_models()
+    validation = validate_model_config()
+    runtime = get_ai_runtime_settings()
+
+    providers = {}
+    for provider in ("groq", "gemini", "nvidia", "embedding"):
+        key_provider = "gemini" if provider == "embedding" else provider
+        providers[provider] = {
+            "model": models[provider],
+            "candidates": list(dict.fromkeys(preferred_models(provider))),
+            "configured": manager.has_real_key(key_provider),
+            "embedding_dims": get_embedding_dimensions() if provider == "embedding" else None,
+        }
+
+    return {
+        "models": models,
+        "providers": providers,
+        "primary_provider": runtime["primary_provider"],
+        "secondary_provider": runtime["secondary_provider"],
+        "valid": validation["valid"],
+        "errors": validation["errors"],
+    }
+
+
 @api_router.post("/personality", status_code=status.HTTP_200_OK)
 async def set_session_personality(request: PersonalityRequest) -> dict:
     """Persist an explicit UI personality selection for the resolved session."""

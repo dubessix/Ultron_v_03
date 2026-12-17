@@ -108,7 +108,7 @@ export default function AssistantSettings({ onRecognitionLanguage, reduceOrbMoti
     </fieldset>
     <fieldset style={style}>
       <legend>Spoken work updates</legend>
-      <label><input type="checkbox" checked={progress.enabled} onChange={e => saveProgress({ enabled: e.target.checked })} /> Speak slow tool progress</label>
+      <label><input type="checkbox" checked={progress.enabled} onChange={e => saveProgress({ enabled: e.target.checked })} /> Speak tool progress while I work</label>
       <label><input type="checkbox" checked={progress.quietEnabled} onChange={e => saveProgress({ quietEnabled: e.target.checked })} /> Use quiet hours for tool progress</label>
       <label>Quiet start <input aria-label="Quiet start" type="time" value={progress.start} onChange={e => { if (e.target.value) saveProgress({ start: e.target.value }); }} /></label>
       <label>Quiet end <input aria-label="Quiet end" type="time" value={progress.end} onChange={e => { if (e.target.value) saveProgress({ end: e.target.value }); }} /></label>

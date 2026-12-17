@@ -191,7 +191,7 @@ Do these by hand — they are the only real proof:
 | **Face lock** | Settings → Privacy: enrol/check/disable, local OpenCV LBPH model | **Convenient unlocking, not a security control.** Camera test pending on a real PC |
 | **Characters** | Ultron/Zora protected, custom personas (max 20) | Personas change wording, not permissions |
 | **Skills** | Reviewed capability cards from the live registry (83) | Nothing runs from the page without approval |
-| **Settings hub** | General / Provider / Character / Memory / Remote / Privacy / About | Keys written to local `.env` (0600), never returned by the API |
+| **Settings hub** | General / Provider / **Model** / Character / Memory / Remote / Privacy / About | Keys written to local `.env` (0600), never returned by the API |
 | **Visual designer** | Sections, decisions, vertical + grid, SVG + PNG export | Works locally, no provider needed |
 | **Your World** | Opt-in web picks from bounded local interests | Off by default; no internet = no picks, never invented |
 | **Awareness** | Local time/task note | Off by default; **no** screen/window/camera/audio capture |
@@ -286,6 +286,11 @@ All of these are **opt-in** and need a real desktop session. They were never exe
 | `config.yaml` | Models, voice, ports, security, wake words, backups |
 | `frontend/.env` | Optional: `VITE_API_URL`, `VITE_VOICE_LANG` |
 | `data/` | Your database, memory, logs, backups (stays on your PC) |
+
+**Settings → Model** shows the effective model for every provider (Groq, Gemini, NVIDIA and the
+memory embedding model), the candidate order Ultron tries, the embedding dimensions and any config
+validation problem. It is a truthful read-only view (`GET /api/models`) — switching the active model
+is a `config.yaml` / environment change plus a backend restart, not a hot-switch.
 
 Useful environment variables: `GROQ_CHAT_MODEL`, `GEMINI_CHAT_MODEL`, `NVIDIA_CHAT_MODEL`, `ULTRON_ACCESS_MODE`, `ULTRON_TERMINAL_POLICY`, `ULTRON_HOME`, `ULTRON_TRAY`, `ULTRON_HOTKEY`.
 

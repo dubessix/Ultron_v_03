@@ -74,5 +74,44 @@ class TestHealthProviderStatus(unittest.TestCase):
             self.assertIsNone(provider["reachable"])
 
 
+class TestModelCatalog(unittest.TestCase):
+    """Settings → Model reads /api/models: effective models, candidates, validity."""
+
+    def test_catalog_lists_every_provider_with_candidates_and_validation(self):
+        client = TestClient(app)
+        response = client.get("/api/models")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["models"]["nvidia"], "nvidia/nemotron-3-ultra-550b-a55b")
+        self.assertEqual(
+            set(data["providers"].keys()),
+            {"groq", "gemini", "nvidia", "embedding"},
+        )
+        for item in data["providers"].values():
+            self.assertTrue(item["model"])
+            self.assertIsInstance(item["candidates"], list)
+            self.assertIn(item["model"], item["candidates"])
+            self.assertIsInstance(item["configured"], bool)
+
+        embedding = data["providers"]["embedding"]
+        self.assertEqual(embedding["embedding_dims"], data["models"]["embedding_dims"])
+        self.assertIn(data["primary_provider"], ("groq", "gemini", "nvidia"))
+        self.assertNotEqual(data["secondary_provider"], data["primary_provider"])
+
+    def test_catalog_reports_config_errors_honestly(self):
+        from unittest.mock import patch
+
+        client = TestClient(app)
+        with patch(
+            "backend.app.brain.model_config.validate_model_config",
+            return_value={"valid": False, "models": {}, "errors": ["Groq model is retired: llama-3.1-8b-instant"]},
+        ):
+            data = client.get("/api/models").json()
+        self.assertFalse(data["valid"])
+        self.assertIn("llama-3.1-8b-instant", data["errors"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
