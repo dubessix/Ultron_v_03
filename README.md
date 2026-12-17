@@ -356,6 +356,7 @@ The tests use a fake AI brain and a fake microphone. They check logic, not your 
 | No sound | Internet needed for Edge TTS; check speakers; click once on the page (autoplay block) |
 | Voice still stops between sentences | Update (`git pull`) — replies are now one continuous stream, not one request per sentence |
 | Ultron is silent while searching/working | Update (`git pull`) — every tool step is now announced out loud as it starts |
+| Voice call says "connection failed" | Update (`git pull`) — the call now targets the backend WebSocket; the static page server has no WS proxy. Calls are desktop-browser only (loopback + HTTPS mic rules) |
 | Action waits forever | look for the **Approve** button in the top bar |
 
 ---

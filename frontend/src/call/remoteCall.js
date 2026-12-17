@@ -7,6 +7,8 @@
  * Not end-to-end encrypted, not a phone network.
  */
 
+import { websocketBase } from '../api';
+
 export function createRemoteCall({ url, onState, onMessage } = {}) {
   const ws = new WebSocket(url);
   ws.binaryType = 'arraybuffer';
@@ -85,8 +87,12 @@ export function createRemoteCall({ url, onState, onMessage } = {}) {
   return { ws, startMic, stopMic, close, isOpen: () => ws.readyState === WebSocket.OPEN };
 }
 
+// The relay lives on the BACKEND, not the static frontend server: the static
+// server has no WebSocket proxy, so building the URL from window.location.origin
+// (the 5173 page) returned text/html instead of a 101 upgrade and the call never
+// connected. websocketBase() points at the backend in production and at the page
+// host under the Vite dev proxy.
 export function callUrl(base, code, token) {
-  const httpBase = base || (typeof window !== 'undefined' ? window.location.origin : 'ws://127.0.0.1:5173');
-  const wsBase = httpBase.replace(/^http/, 'ws');
-  return `${wsBase}/ws/call?code=${encodeURIComponent(code || '')}&token=${encodeURIComponent(token || '')}`;
+  const wsBase = base ? String(base).replace(/^http/, 'ws') : websocketBase();
+  return `${wsBase.replace(/\/+$/, '')}/ws/call?code=${encodeURIComponent(code || '')}&token=${encodeURIComponent(token || '')}`;
 }
